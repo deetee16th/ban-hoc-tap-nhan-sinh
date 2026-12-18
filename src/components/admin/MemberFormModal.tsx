@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { UserCheck, UserMinus, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { RotateCcw, Upload, UserCheck, UserMinus, X } from 'lucide-react';
 import {
   getGroupDisplayName,
   GROUPS,
@@ -9,6 +10,11 @@ import {
   MemberStatus,
   ROLE_OPTIONS,
 } from '../../types';
+import {
+  compressAvatarImageFile,
+  FUN_AVATAR_PRESETS,
+} from '../../utils/funAvatars';
+import { MemberFunAvatar } from '../common/MemberFunAvatar';
 
 interface MemberFormModalProps {
   isOpen: boolean;
@@ -36,7 +42,28 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const [status, setStatus] = useState<MemberStatus>('active');
   const [joinedDate, setJoinedDate] = useState(defaultJoinedDate);
   const [inactiveDate, setInactiveDate] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState('');
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [error, setError] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKey, true);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKey, true);
+    };
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -48,6 +75,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       setStatus(editingMember.status);
       setJoinedDate(editingMember.joinedDate || defaultJoinedDate);
       setInactiveDate(editingMember.inactiveDate ?? '');
+      setAvatarUrl(editingMember.avatarUrl ?? '');
     } else {
       setFullName('');
       setStt(nextStt);
@@ -56,11 +84,32 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       setStatus('active');
       setJoinedDate(defaultJoinedDate);
       setInactiveDate('');
+      setAvatarUrl('');
     }
     setError('');
   }, [isOpen, editingMember, nextStt, defaultJoinedDate]);
 
   if (!isOpen) return null;
+
+  const handleAvatarFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingAvatar(true);
+    setError('');
+    try {
+      const compressed = await compressAvatarImageFile(file);
+      setAvatarUrl(compressed);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Không thể xử lý ảnh đại diện.'
+      );
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
 
   const handleStatusChange = (nextStatus: MemberStatus) => {
     setStatus(nextStatus);
@@ -98,6 +147,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       role,
       status,
       joinedDate,
+      finalGoal: editingMember?.finalGoal ?? '',
+      avatarUrl: avatarUrl.trim(),
     };
 
     if (status === 'inactive') {
@@ -108,18 +159,26 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     onClose();
   };
 
-  return (
+  const previewMemberId = editingMember?.id ?? `preview-${stt}`;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/55 dark:bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-[90] bg-black/60 dark:bg-black/75 flex items-center justify-center p-3 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="member-modal-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="bg-surface rounded-2xl border border-slate-200 shadow-elevated w-full max-w-lg p-6 space-y-5 animate-fade-in my-auto">
-        <div className="flex items-center justify-between gap-3">
+      <div
+        className="bg-surface rounded-2xl border border-slate-200 shadow-elevated w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="shrink-0 px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
           <h2
             id="member-modal-title"
-            className="text-xl font-extrabold text-slate-900 tracking-tight"
+            className="text-lg font-extrabold text-slate-900 tracking-tight"
           >
             {editingMember ? 'Cập nhật thành viên' : 'Thêm thành viên mới'}
           </h2>
@@ -128,13 +187,95 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Đóng hộp thoại"
-            className="tap-compact p-2 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            className="tap-compact h-8 px-2.5 rounded-xl bg-surface border border-slate-300 text-slate-600 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 font-bold text-xs inline-flex items-center gap-1"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
+            <span>Đóng</span>
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
+        >
+          {/* Ảnh đại diện vui nhộn (Gương mặt thân quen) */}
+          <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <MemberFunAvatar
+                  memberId={previewMemberId}
+                  fullName={fullName || 'Học viên'}
+                  avatarUrl={avatarUrl}
+                  sizeClass="w-12 h-12"
+                  ringClass="ring-2 ring-amber-400"
+                />
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-slate-900">
+                    Ảnh đại diện vui (Gương mặt thân quen)
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-snug">
+                    Tải ảnh khuôn mặt vui nhộn từ Zoom hoặc chọn nhanh biểu cảm bên dưới
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => void handleAvatarFileChange(e)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingAvatar}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="tap-compact h-8 px-2.5 rounded-lg bg-[#1E5631] hover:bg-[#18472A] text-white font-bold text-xs inline-flex items-center gap-1"
+                >
+                  <Upload className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>{uploadingAvatar ? 'Đang tải...' : 'Tải ảnh'}</span>
+                </button>
+                {avatarUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setAvatarUrl('')}
+                    title="Về biểu cảm mặc định"
+                    className="tap-compact h-8 px-2 rounded-lg bg-surface border border-slate-200 text-slate-600 hover:text-rose-700"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-6 gap-1.5">
+              {FUN_AVATAR_PRESETS.map((preset) => {
+                const selected = avatarUrl === `preset:${preset.id}`;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setAvatarUrl(`preset:${preset.id}`)}
+                    title={preset.label}
+                    className={`tap-compact p-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
+                      selected
+                        ? 'bg-amber-100 border-amber-500 ring-1 ring-amber-400'
+                        : 'bg-surface border-slate-200 hover:border-amber-300'
+                    }`}
+                  >
+                    <MemberFunAvatar
+                      memberId={previewMemberId}
+                      fullName={preset.label}
+                      forcePreset={preset.id}
+                      sizeClass="w-8 h-8"
+                      ringClass="ring-1 ring-slate-200"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div>
             <label
               htmlFor="member-fullname"
@@ -319,6 +460,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

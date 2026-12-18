@@ -13,15 +13,15 @@ import plugin from 'tailwindcss/plugin';
 const SHADES = ['50', '100', '200', '300', '400', '500', '600', '700', '800', '900', '950'];
 
 const PALETTES = {
-  // Neutral scale -> warm stone in light mode, soft graphite in dark mode
+  // Neutral scale -> warm stone in light mode, high-contrast slate in dark mode
   slate: {
     light: ['#FAFAF9', '#F5F5F4', '#E7E5E4', '#D6D3D1', '#A8A29E', '#78716C', '#57534E', '#44403C', '#292524', '#1C1917', '#0C0A09'],
-    dark: ['#1F2025', '#25272D', '#2A2C32', '#3A3D45', '#6B7280', '#8E95A2', '#9CA3AF', '#C4C8CF', '#E0E2E6', '#F3F4F6', '#FAFAFA'],
+    dark: ['#161F30', '#1E293B', '#334155', '#475569', '#64748B', '#94A3B8', '#CBD5E1', '#E2E8F0', '#F1F5F9', '#F8FAFC', '#FFFFFF'],
   },
-  // Primary accent -> deep forest green (#1E5631)
+  // Primary accent -> fresh vibrant forest emerald (energetic & uplifting)
   emerald: {
-    light: ['#F0F6F1', '#DCEBDF', '#BCD9C3', '#8FBF9C', '#5C9C6D', '#3B7F4E', '#1E5631', '#18472A', '#133A22', '#0F2E1B', '#081B10'],
-    dark: ['#17241C', '#1B2E22', '#24412F', '#2F5A3F', '#4E8A63', '#3F7D55', '#2F6B45', '#8CC9A0', '#A9D8B8', '#C7E6D1', '#E3F3E8'],
+    light: ['#ECFDF5', '#D1FAE5', '#A7F3D0', '#6EE7B7', '#34D399', '#10B981', '#157347', '#145A38', '#114A2E', '#0D3B24', '#062415'],
+    dark: ['#13261D', '#183326', '#214734', '#2B5E44', '#3D8C65', '#34A36E', '#2B875B', '#7CE0AC', '#A3ECC5', '#C7F5DC', '#E6FBF0'],
   },
   // Secondary green -> deep emerald (#0F766E)
   teal: {
@@ -53,9 +53,9 @@ const PALETTES = {
 
 // Semantic surfaces
 const SEMANTIC = {
-  canvas: { light: '#FAF9F6', dark: '#121316' }, // app background (warm paper / soft night)
-  surface: { light: '#FFFFFF', dark: '#1B1C20' }, // cards, sheets, inputs
-  ink: { light: '#44403C', dark: '#4B505C' }, // solid neutral for "off" states (white text on top)
+  canvas: { light: '#FAF9F6', dark: '#0B1120' }, // app background (warm paper / deep slate night)
+  surface: { light: '#FFFFFF', dark: '#111827' }, // cards, sheets, inputs
+  ink: { light: '#44403C', dark: '#475569' }, // solid neutral for "off" states (white text on top)
 };
 
 function hexToChannels(hex) {
@@ -100,9 +100,9 @@ export default {
       fontFamily: {
         sans: ['"Be Vietnam Pro"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
       },
-      // Flat, border-first surfaces (Notion / Linear style)
+      // Subtle warm elevation for cards
       boxShadow: {
-        soft: '0 0 #0000',
+        soft: '0 2px 10px -2px rgb(28 25 23 / 0.05), 0 1px 3px -1px rgb(28 25 23 / 0.04)',
         elevated: '0 24px 48px -16px rgb(12 10 9 / 0.22), 0 0 0 1px rgb(12 10 9 / 0.04)',
       },
       // Calmer, less "bubbly" corner radii

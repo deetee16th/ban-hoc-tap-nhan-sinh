@@ -10,37 +10,54 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  UserPlus,
 } from 'lucide-react';
 import {
+  AccountRole,
+  AuthLevel,
   DailyLog,
   getGroupDisplayName,
   GROUP_META,
   GROUPS,
   GroupId,
+  LearningHonorRecord,
   Member,
   MemberStatus,
+  PtNominationStatus,
   UiSettings,
   UserAccount,
   WeekConfig,
 } from '../../types';
 import { formatDateVN, formatShortDateVN } from '../../utils/analytics';
+import { getRoleStandardLabel } from '../../utils/auth';
 import {
   copyWeekSummaryForGoogleSheets,
   exportWeekToExcel,
 } from '../../utils/excelExport';
+import { LearningHonorManagerSection } from './LearningHonorManagerSection';
 import { MemberFormModal } from './MemberFormModal';
 import { UiSettingsSection } from './UiSettingsSection';
 import { WeekManagerSection } from './WeekManagerSection';
+import { MemberFunAvatar } from '../common/MemberFunAvatar';
 
 interface AdminSettingsProps {
   members: Member[];
   weeks: WeekConfig[];
   logs: DailyLog[];
+  learningHonors?: LearningHonorRecord[];
   accounts: UserAccount[];
   uiSettings: UiSettings;
   selectedWeek: number;
+  authLevel: AuthLevel;
+  lockedGroup: GroupId | null;
   isAdmin: boolean;
   onSelectWeek: (weekNumber: number) => void;
+  onUpsertLearningHonor: (input: {
+    weekNumber: number;
+    memberId: string;
+    nominationStatus: PtNominationStatus;
+    reason?: string;
+  }) => Promise<void>;
   onSaveMember: (member: Member) => void;
   onDeleteMember: (memberId: string) => void;
   onSaveWeek: (week: WeekConfig) => void;
@@ -48,6 +65,14 @@ interface AdminSettingsProps {
     accountId: string,
     updates: { displayName: string; password: string }
   ) => Promise<void>;
+  onCreateAccount?: (input: {
+    username: string;
+    password: string;
+    displayName: string;
+    role: AccountRole;
+    assignedGroup: GroupId | null;
+  }) => Promise<void>;
+  onDeleteAccount?: (accountId: string) => Promise<void>;
   onSaveUiSettings: (settings: UiSettings) => void;
   onNotify: (text: string, tone?: 'success' | 'info') => void;
 }
@@ -56,15 +81,21 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
   members,
   weeks,
   logs,
+  learningHonors = [],
   accounts,
   uiSettings,
   selectedWeek,
+  authLevel,
+  lockedGroup,
   isAdmin,
   onSelectWeek,
+  onUpsertLearningHonor,
   onSaveMember,
   onDeleteMember,
   onSaveWeek,
   onUpdateAccountDetails,
+  onCreateAccount,
+  onDeleteAccount,
   onSaveUiSettings,
   onNotify,
 }) => {
@@ -84,6 +115,13 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
   const [editDisplayNameInput, setEditDisplayNameInput] = useState('');
   const [editPasswordInput, setEditPasswordInput] = useState('');
   const [savingAccountId, setSavingAccountId] = useState<string | null>(null);
+
+  const [newAccUsername, setNewAccUsername] = useState('');
+  const [newAccDisplayName, setNewAccDisplayName] = useState('');
+  const [newAccPassword, setNewAccPassword] = useState('123456');
+  const [newAccRole, setNewAccRole] = useState<AccountRole>('banthechat');
+  const [newAccGroup, setNewAccGroup] = useState<GroupId>('G1');
+  const [creatingAccount, setCreatingAccount] = useState(false);
 
   const currentWeek = useMemo(
     () => weeks.find((w) => w.weekNumber === selectedWeek) ?? weeks[0],
@@ -143,7 +181,8 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
       currentWeek,
       members,
       logs,
-      uiSettings.groupNames
+      uiSettings.groupNames,
+      learningHonors
     );
     onNotify(
       `Đã xuất file Excel (.xlsx) 5 sheet cho ${currentWeek.label} (${rowCount} học viên)!`
@@ -159,7 +198,8 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
       currentWeek,
       members,
       logs,
-      uiSettings.groupNames
+      uiSettings.groupNames,
+      learningHonors
     );
     if (ok) {
       onNotify('Đã sao chép! Bạn chỉ cần mở Google Sheets và bấm Ctrl+V');
@@ -240,39 +280,70 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
     }
   };
 
+  const canManageClass = authLevel === 'admin' || authLevel === 'banhoctap';
+
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Header */}
-      <section className="bg-surface rounded-2xl border border-slate-200 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <section className="bg-surface rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-            Quản trị lớp học &amp; Lưu trữ
+            {canManageClass
+              ? 'Quản trị lớp học & Vinh danh'
+              : 'Quản lý nhóm phụ trách'}
           </p>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1 tracking-tight">
-            Quản Lý Lớp &amp; Dữ Liệu
+          <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 mt-1 tracking-tight">
+            {canManageClass
+              ? 'Quản Lý Lớp & Dữ Liệu'
+              : `Quản Lý ${
+                  lockedGroup
+                    ? getGroupDisplayName(lockedGroup, uiSettings.groupNames)
+                    : 'Nhóm'
+                } & Đề Xuất Vinh Danh`}
           </h1>
           <p className="text-sm text-slate-500 mt-1 tabular-nums">
-            {activeCount} đang hoạt động / {members.length} tổng thành viên •{' '}
-            {weeks.length} tuần học • {logs.length} nhật ký học tập.
+            {canManageClass
+              ? `${activeCount} đang hoạt động / ${members.length} tổng thành viên • ${weeks.length} tuần học • ${logs.length} nhật ký học tập.`
+              : 'Đề xuất các học viên tiêu biểu của nhóm trong tuần để Ban Học Tập xét duyệt vinh danh.'}
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenAddMember}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm sm:text-base transition-colors"
-        >
-          <Plus className="w-5 h-5" />
-          <span>Thêm thành viên</span>
-        </button>
+        {canManageClass && (
+          <button
+            type="button"
+            onClick={handleOpenAddMember}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Thêm thành viên</span>
+          </button>
+        )}
       </section>
 
-      {/* Member Management Section */}
-      <section className="bg-surface rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <h2 className="text-xl font-extrabold text-slate-900 tracking-tight tabular-nums">
-            Danh sách thành viên ({filteredMembers.length})
-          </h2>
+      {/* 1. Khu vực Đề Xuất & Duyệt Vinh Danh Học Tập (Ngay đầu trang Quản Lý Lớp) */}
+      <LearningHonorManagerSection
+        weeks={weeks}
+        selectedWeek={selectedWeek}
+        onSelectWeek={onSelectWeek}
+        members={members}
+        logs={logs}
+        learningHonors={learningHonors}
+        groupNames={uiSettings.groupNames}
+        cohortName={uiSettings.cohortName || 'Nhân Sinh'}
+        authLevel={authLevel}
+        lockedGroup={lockedGroup}
+        onUpsertHonor={onUpsertLearningHonor}
+        onNotify={onNotify}
+      />
+
+      {canManageClass && (
+        <>
+          {/* Member Management Section */}
+          <section className="bg-surface rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <h2 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight tabular-nums">
+                Danh sách thành viên ({filteredMembers.length})
+              </h2>
 
           <div className="flex flex-col sm:flex-row flex-wrap gap-2.5">
             <div className="relative">
@@ -347,7 +418,16 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
                       {member.stt}
                     </td>
                     <td className="py-3.5 px-4 font-bold text-slate-900 text-[15px]">
-                      {member.fullName}
+                      <div className="flex items-center gap-2.5">
+                        <MemberFunAvatar
+                          memberId={member.id}
+                          fullName={member.fullName}
+                          avatarUrl={member.avatarUrl}
+                          sizeClass="w-8 h-8"
+                          ringClass="ring-2 ring-slate-200"
+                        />
+                        <span>{member.fullName}</span>
+                      </div>
                     </td>
                     <td className="py-3.5 px-4">
                       <span
@@ -545,14 +625,137 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
               Quản lý &amp; Chỉnh sửa Tài khoản Cán sự
             </h2>
             <p className="text-sm text-slate-500 mt-0.5">
-              Độc quyền của Admin: chỉnh sửa Tên hiển thị và Mật khẩu của từng tài khoản (giữ nguyên username, role và group_id)
+              Độc quyền của Quản trị viên: cấp tài khoản mới, chỉnh sửa Tên hiển thị và Mật khẩu cho các Ban &amp; Nhóm
             </p>
           </div>
+
+          {onCreateAccount && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (creatingAccount) return;
+                const u = newAccUsername.trim().toLowerCase();
+                const p = newAccPassword.trim();
+                if (!u || !/^[a-z0-9._-]+$/.test(u)) {
+                  onNotify(
+                    'Tên đăng nhập chỉ gồm chữ thường không dấu, số, ".", "_" hoặc "-".',
+                    'info'
+                  );
+                  return;
+                }
+                if (p.length < 4) {
+                  onNotify('Mật khẩu cần ít nhất 4 ký tự.', 'info');
+                  return;
+                }
+                setCreatingAccount(true);
+                try {
+                  await onCreateAccount({
+                    username: u,
+                    password: p,
+                    displayName: newAccDisplayName.trim() || u,
+                    role: newAccRole,
+                    assignedGroup: newAccRole === 'group' ? newAccGroup : null,
+                  });
+                  setNewAccUsername('');
+                  setNewAccDisplayName('');
+                  setNewAccPassword('123456');
+                  onNotify(`Đã tạo tài khoản @${u} thành công.`);
+                } catch (err) {
+                  onNotify(
+                    err instanceof Error
+                      ? err.message
+                      : 'Không thể tạo tài khoản mới.',
+                    'info'
+                  );
+                } finally {
+                  setCreatingAccount(false);
+                }
+              }}
+              className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
+            >
+              <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
+                <UserPlus className="w-4 h-4" />
+                <span>Thêm tài khoản mới</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                <input
+                  type="text"
+                  value={newAccUsername}
+                  onChange={(e) => setNewAccUsername(e.target.value)}
+                  placeholder="Tên đăng nhập (vd: banthechat2)"
+                  className="h-10 px-3 rounded-xl bg-surface border border-slate-200 text-xs sm:text-sm font-semibold text-slate-900"
+                />
+                <input
+                  type="text"
+                  value={newAccDisplayName}
+                  onChange={(e) => setNewAccDisplayName(e.target.value)}
+                  placeholder="Tên hiển thị"
+                  className="h-10 px-3 rounded-xl bg-surface border border-slate-200 text-xs sm:text-sm text-slate-900"
+                />
+                <input
+                  type="text"
+                  value={newAccPassword}
+                  onChange={(e) => setNewAccPassword(e.target.value)}
+                  placeholder="Mật khẩu"
+                  className="h-10 px-3 rounded-xl bg-surface border border-slate-200 text-xs sm:text-sm font-mono text-slate-900"
+                />
+                <select
+                  aria-label="Vai trò tài khoản mới"
+                  value={newAccRole}
+                  onChange={(e) => setNewAccRole(e.target.value as AccountRole)}
+                  className="h-10 px-3 rounded-xl bg-surface border border-slate-200 text-xs sm:text-sm font-bold text-slate-900"
+                >
+                  <option value="banthechat">Ban Thể Chất</option>
+                  <option value="banhoctap">Ban Học Tập</option>
+                  <option value="group">Cán sự Nhóm</option>
+                  <option value="admin">Quản trị viên</option>
+                </select>
+                {newAccRole === 'group' ? (
+                  <select
+                    aria-label="Chọn nhóm phụ trách"
+                    value={newAccGroup}
+                    onChange={(e) => setNewAccGroup(e.target.value as GroupId)}
+                    className="h-10 px-3 rounded-xl bg-surface border border-slate-200 text-xs sm:text-sm font-bold text-slate-900"
+                  >
+                    {GROUPS.map((g) => (
+                      <option key={g} value={g}>
+                        {getGroupDisplayName(g, uiSettings.groupNames)}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={creatingAccount}
+                    className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>{creatingAccount ? 'Đang tạo...' : 'Tạo tài khoản'}</span>
+                  </button>
+                )}
+              </div>
+              {newAccRole === 'group' && (
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={creatingAccount}
+                    className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>{creatingAccount ? 'Đang tạo...' : 'Tạo tài khoản'}</span>
+                  </button>
+                </div>
+              )}
+            </form>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {accounts.map((acc) => {
               const isRevealed = Boolean(revealedAccountIds[acc.id]);
               const isEditingAccount = editingAccountId === acc.id;
+              const roleBadge = getRoleStandardLabel(acc);
+              const isProtectedRoot =
+                acc.username.toLowerCase() === 'admin' || acc.id === 'acc-admin';
 
               return (
                 <div
@@ -560,13 +763,18 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
                   className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3 flex flex-col justify-between"
                 >
                   <div className="space-y-1.5">
-                    <div className="min-w-0">
-                      <div className="text-base font-bold text-slate-900 truncate">
-                        {acc.displayName}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-base font-bold text-slate-900 truncate">
+                          {acc.displayName}
+                        </div>
+                        <div className="text-xs font-semibold text-emerald-700">
+                          @{acc.username}
+                        </div>
                       </div>
-                      <div className="text-xs font-semibold text-emerald-700">
-                        @{acc.username}
-                      </div>
+                      <span className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold bg-surface border border-slate-200 text-slate-700">
+                        {roleBadge}
+                      </span>
                     </div>
 
                     <div className="flex items-center justify-between gap-2 pt-1">
@@ -673,6 +881,32 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>123456</span>
                       </button>
+                      {onDeleteAccount && !isProtectedRoot && (
+                        <button
+                          type="button"
+                          disabled={savingAccountId === acc.id}
+                          onClick={async () => {
+                            setSavingAccountId(acc.id);
+                            try {
+                              await onDeleteAccount(acc.id);
+                              onNotify(`Đã xóa tài khoản @${acc.username}.`, 'info');
+                            } catch (err) {
+                              onNotify(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Không thể xóa tài khoản.',
+                                'info'
+                              );
+                            } finally {
+                              setSavingAccountId(null);
+                            }
+                          }}
+                          aria-label={`Xóa tài khoản @${acc.username}`}
+                          className="min-h-[38px] px-2.5 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-100 disabled:opacity-50 border border-rose-200 text-rose-700 font-bold text-xs"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -682,69 +916,75 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
         </section>
       )}
 
-      {/* Cấu hình Giao diện & Hiển thị (Admin Exclusive) */}
-      <UiSettingsSection
-        uiSettings={uiSettings}
-        onSaveUiSettings={onSaveUiSettings}
-        onNotify={onNotify}
-      />
+          {/* Cấu hình Giao diện & Hiển thị */}
+          <UiSettingsSection
+            uiSettings={uiSettings}
+            onSaveUiSettings={onSaveUiSettings}
+            onNotify={onNotify}
+          />
 
-      {/* Member Modal */}
-      <MemberFormModal
-        isOpen={isModalOpen}
-        editingMember={editingMember}
-        nextStt={nextStt}
-        defaultJoinedDate={currentWeek?.startDate ?? '2026-11-02'}
-        groupNames={uiSettings.groupNames}
-        onClose={() => setIsModalOpen(false)}
-        onSave={(saved) => {
-          onSaveMember(saved);
-          onNotify(
-            editingMember
-              ? `Đã cập nhật thông tin ${saved.fullName}.`
-              : `Đã thêm thành viên ${saved.fullName} vào ${getGroupDisplayName(saved.group, uiSettings.groupNames)}.`
-          );
-        }}
-      />
+          {/* Member Modal */}
+          <MemberFormModal
+            isOpen={isModalOpen}
+            editingMember={editingMember}
+            nextStt={nextStt}
+            defaultJoinedDate={currentWeek?.startDate ?? '2026-11-02'}
+            groupNames={uiSettings.groupNames}
+            onClose={() => setIsModalOpen(false)}
+            onSave={(saved) => {
+              onSaveMember(saved);
+              onNotify(
+                editingMember
+                  ? `Đã cập nhật thông tin ${saved.fullName}.`
+                  : `Đã thêm thành viên ${saved.fullName} vào ${getGroupDisplayName(saved.group, uiSettings.groupNames)}.`
+              );
+            }}
+          />
 
-      {/* Delete Member Confirm Modal */}
-      {deletingMember && (
-        <div
-          className="fixed inset-0 z-50 bg-black/55 dark:bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="bg-surface rounded-2xl border border-slate-200 shadow-elevated max-w-md w-full p-6 space-y-4">
-            <h3 className="text-lg font-extrabold text-slate-900">
-              Xác nhận xóa thành viên?
-            </h3>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Bạn có chắc chắn muốn xóa{' '}
-              <span className="font-bold text-slate-900">
-                {deletingMember.fullName}
-              </span>{' '}
-              khỏi{' '}
-              {getGroupDisplayName(deletingMember.group, uiSettings.groupNames)}
-              ? Các nhật ký điểm danh gắn với học viên này cũng sẽ được dọn dẹp.
-            </p>
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setDeletingMember(null)}
-                className="px-4 py-2.5 rounded-xl border border-slate-300 bg-surface hover:bg-slate-50 font-bold text-sm text-slate-700"
-              >
-                Giữ lại
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDeleteMember}
-                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm"
-              >
-                Xóa thành viên
-              </button>
+          {/* Delete Member Confirm Modal */}
+          {deletingMember && (
+            <div
+              className="fixed inset-0 z-50 bg-black/60 dark:bg-black/75 flex items-center justify-center p-4"
+              role="dialog"
+              aria-modal="true"
+            >
+              <div className="bg-surface rounded-2xl border border-slate-200 shadow-elevated max-w-md w-full p-6 space-y-4">
+                <h3 className="text-lg font-extrabold text-slate-900">
+                  Xác nhận xóa thành viên?
+                </h3>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  Bạn có chắc chắn muốn xóa{' '}
+                  <span className="font-bold text-slate-900">
+                    {deletingMember.fullName}
+                  </span>{' '}
+                  khỏi{' '}
+                  {getGroupDisplayName(
+                    deletingMember.group,
+                    uiSettings.groupNames
+                  )}
+                  ? Các nhật ký điểm danh gắn với học viên này cũng sẽ được dọn
+                  dẹp.
+                </p>
+                <div className="flex items-center justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setDeletingMember(null)}
+                    className="px-4 py-2.5 rounded-xl border border-slate-300 bg-surface hover:bg-slate-50 font-bold text-sm text-slate-700"
+                  >
+                    Giữ lại
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmDeleteMember}
+                    className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm"
+                  >
+                    Xóa thành viên
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
+          )}
+        </>
       )}
     </div>
   );

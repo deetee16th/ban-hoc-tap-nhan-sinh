@@ -49,8 +49,8 @@ export const DisplayControls: React.FC<DisplayControlsProps> = ({
           type="button"
           onClick={() => setFontScale('normal')}
           aria-pressed={fontScale === 'normal'}
-          title="Cỡ chữ tiêu chuẩn (100%)"
-          className={`${heightClass} px-2.5 rounded-[9px] text-xs leading-none inline-flex items-center justify-center transition-all ${sizeBtnClass(
+          title="Cỡ chữ gọn tiêu chuẩn"
+          className={`${heightClass} px-2.5 rounded-[9px] text-xs leading-none inline-flex items-center justify-center transition-colors ${sizeBtnClass(
             fontScale === 'normal'
           )}`}
         >
@@ -60,8 +60,8 @@ export const DisplayControls: React.FC<DisplayControlsProps> = ({
           type="button"
           onClick={() => setFontScale('large')}
           aria-pressed={fontScale === 'large'}
-          title="Cỡ chữ lớn dễ đọc hơn (+12.5%)"
-          className={`${heightClass} px-2.5 rounded-[9px] text-sm leading-none inline-flex items-center justify-center transition-all ${sizeBtnClass(
+          title="Cỡ chữ lớn dễ đọc hơn"
+          className={`${heightClass} px-2.5 rounded-[9px] text-sm leading-none inline-flex items-center justify-center transition-colors ${sizeBtnClass(
             fontScale === 'large'
           )}`}
         >
@@ -78,7 +78,7 @@ export const DisplayControls: React.FC<DisplayControlsProps> = ({
         title={isDark ? 'Chuyển sang chế độ Sáng' : 'Chuyển sang chế độ Tối (dịu mắt 5h sáng)'}
         className={`${heightClass} ${
           compact ? 'px-2.5' : 'px-3'
-        } rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-all ${themeBtnClass}`}
+        } rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${themeBtnClass}`}
       >
         {isDark ? (
           <Sun className="w-4 h-4 text-amber-500 shrink-0" />

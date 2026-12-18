@@ -1,31 +1,48 @@
 import {
   SEED_ACCOUNTS,
   SEED_GROUP_NOTES,
+  SEED_LEARNING_HONORS,
   SEED_LOGS,
   SEED_MEMBERS,
+  SEED_PT_RECORDS,
+  SEED_PT_WEEKS,
   SEED_WEEKS,
 } from '../data/seedData';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   AccountRole,
   AttendanceStatus,
+  AuthLevel,
   CameraStatus,
   DailyLog,
   DEFAULT_UI_SETTINGS,
+  FINAL_GOAL_OPTIONS,
+  FinalGoal,
   getGroupPresentationNoteKey,
   GroupId,
   GroupPresentationNoteMap,
   HomeworkStatus,
+  LearningHonorRecord,
   Member,
   MemberRole,
   MemberStatus,
   normalizeAccountRole,
   normalizeGroupId,
   normalizeNumericGroupId,
+  PtNominationStatus,
+  PtWeek,
+  PtWeeklyRecord,
   UiSettings,
   UserAccount,
   WeekConfig,
 } from '../types';
+import {
+  computePtKmBreakdown,
+  createEmptyPtDailyLogs,
+  normalizePtDailyLogs,
+  normalizePtNominationStatus,
+  normalizePtStatus,
+} from '../utils/ptAnalytics';
 
 export type DataSourceMode = 'supabase' | 'local';
 
@@ -36,6 +53,9 @@ export interface LearningDataset {
   accounts: UserAccount[];
   uiSettings: UiSettings;
   groupNotes: GroupPresentationNoteMap;
+  ptWeeks: PtWeek[];
+  ptRecords: PtWeeklyRecord[];
+  learningHonors: LearningHonorRecord[];
 }
 
 export interface AuthSession {
@@ -75,6 +95,14 @@ export interface ILearningDataService {
     accountId: string,
     newPassword: string
   ): Promise<UserAccount[]>;
+  createAccount(input: {
+    username: string;
+    password: string;
+    displayName: string;
+    role: AccountRole;
+    assignedGroup: GroupId | null;
+  }): Promise<UserAccount[]>;
+  deleteAccount(accountId: string): Promise<UserAccount[]>;
   getAuthSession(): AuthSession | null;
   setAuthSession(account: UserAccount | null): void;
   getLoggedInAccount(): UserAccount | null;
@@ -87,12 +115,55 @@ export interface ILearningDataService {
   setLoggedInAccountId(accountId: string | null): void;
   getUiSettings(): UiSettings;
   saveUiSettings(settings: UiSettings): UiSettings;
+  savePtSystemSettings(settings: {
+    cohortName: string;
+    gameshowUrl: string;
+  }): Promise<UiSettings>;
   getGroupNotes(): GroupPresentationNoteMap;
   saveGroupNote(
     weekNumber: number,
     group: GroupId,
     note: string
   ): GroupPresentationNoteMap;
+  getPtWeeks(): PtWeek[];
+  getPtRecords(): PtWeeklyRecord[];
+  createPtWeek(input: {
+    weekNumber: number;
+    title: string;
+    startDate: string;
+    endDate: string;
+  }): Promise<{
+    ptWeeks: PtWeek[];
+    ptRecords: PtWeeklyRecord[];
+    createdWeek: PtWeek;
+  }>;
+  updatePtWeek(week: PtWeek): Promise<PtWeek[]>;
+  deletePtWeek(weekId: string): Promise<{
+    ptWeeks: PtWeek[];
+    ptRecords: PtWeeklyRecord[];
+  }>;
+  syncActiveMembersToPtWeek(weekId: string): Promise<{
+    ptRecords: PtWeeklyRecord[];
+    addedCount: number;
+  }>;
+  upsertPtWeeklyRecord(
+    record: PtWeeklyRecord,
+    actorRole: AuthLevel
+  ): Promise<PtWeeklyRecord[]>;
+  deletePtWeeklyRecord(
+    weekId: string,
+    memberId: string
+  ): Promise<PtWeeklyRecord[]>;
+  getLearningHonors(): LearningHonorRecord[];
+  upsertLearningHonor(
+    input: {
+      weekNumber: number;
+      memberId: string;
+      nominationStatus: PtNominationStatus;
+      reason?: string;
+    },
+    actorRole: AuthLevel
+  ): Promise<LearningHonorRecord[]>;
 }
 
 const STORAGE_KEYS = {
@@ -105,7 +176,21 @@ const STORAGE_KEYS = {
   AUTH_SESSION: 'nslt_v4_auth_session',
   UI_SETTINGS: 'nslt_v4_ui_settings',
   GROUP_NOTES: 'nslt_v4_group_notes',
+  PT_WEEKS: 'nslt_v4_pt_weeks',
+  PT_RECORDS: 'nslt_v4_pt_records',
+  LEARNING_HONORS: 'nslt_v4_learning_honors',
 } as const;
+
+interface LearningHonorRow {
+  id: string;
+  week_number: number;
+  member_id: string;
+  is_nominated: boolean | null;
+  nomination_status: string | null;
+  reason: string | null;
+  updated_by_role?: string | null;
+  updated_at?: string | null;
+}
 
 interface MemberRow {
   id: string;
@@ -118,6 +203,32 @@ interface MemberRow {
   status: string;
   joined_date: string;
   inactive_date: string | null;
+  final_goal?: string | null;
+  is_active?: boolean | null;
+  avatar_url?: string | null;
+}
+
+interface PtWeekRow {
+  id: string;
+  week_number: number;
+  title: string;
+  start_date: string;
+  end_date: string;
+  created_at?: string;
+}
+
+interface PtWeeklyRecordRow {
+  id: string;
+  week_id: string;
+  member_id: string;
+  daily_logs: unknown;
+  total_km: number | string;
+  status: string;
+  note: string | null;
+  is_nominated: boolean | null;
+  nomination_status: string | null;
+  updated_by_role?: string | null;
+  updated_at?: string | null;
 }
 
 interface WeekRow {
@@ -150,6 +261,10 @@ interface AppSettingsRow {
   show_group_summary: boolean;
   show_percentage: boolean;
   allow_group_officer_view_other_groups: boolean;
+  show_learning_prev_honors?: boolean | null;
+  show_physical_prev_honors?: boolean | null;
+  cohort_name?: string | null;
+  gameshow_url?: string | null;
 }
 
 interface GroupNoteRow {
@@ -200,6 +315,60 @@ function cloneDefaultUiSettings(): UiSettings {
 
 function cloneSeedGroupNotes(): GroupPresentationNoteMap {
   return { ...SEED_GROUP_NOTES };
+}
+
+function cloneSeedPtWeeks(): PtWeek[] {
+  return SEED_PT_WEEKS.map((w) => ({ ...w }));
+}
+
+function cloneSeedPtRecords(): PtWeeklyRecord[] {
+  return SEED_PT_RECORDS.map((r) => ({
+    ...r,
+    dailyLogs: normalizePtDailyLogs(r.dailyLogs),
+  }));
+}
+
+function cloneSeedLearningHonors(): LearningHonorRecord[] {
+  return SEED_LEARNING_HONORS.map((r) => ({ ...r }));
+}
+
+function mapRowToLearningHonor(row: LearningHonorRow): LearningHonorRecord {
+  const nominationStatus = normalizePtNominationStatus(
+    row.nomination_status,
+    Boolean(row.is_nominated)
+  );
+  return {
+    id: String(row.id),
+    weekNumber: Number(row.week_number),
+    memberId: String(row.member_id),
+    isNominated: nominationStatus !== 'none',
+    nominationStatus,
+    reason: row.reason ?? '',
+    updatedAt: row.updated_at || new Date().toISOString(),
+  };
+}
+
+function generateUuid(): string {
+  if (
+    typeof crypto !== 'undefined' &&
+    typeof crypto.randomUUID === 'function'
+  ) {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function normalizeFinalGoal(raw: unknown): FinalGoal {
+  const val = String(raw ?? '').trim() as FinalGoal;
+  return FINAL_GOAL_OPTIONS.includes(val) ? val : '';
+}
+
+function normalizePtWeekOrder(weeks: PtWeek[]): PtWeek[] {
+  return [...weeks].sort((a, b) => a.weekNumber - b.weekNumber);
 }
 
 function readStorageArray<T>(
@@ -289,6 +458,20 @@ function sanitizeUiSettings(
       typeof raw.allowGroupOfficerViewOtherGroups === 'boolean'
         ? raw.allowGroupOfficerViewOtherGroups
         : defaults.allowGroupOfficerViewOtherGroups,
+    showLearningPrevHonors:
+      typeof raw.showLearningPrevHonors === 'boolean'
+        ? raw.showLearningPrevHonors
+        : defaults.showLearningPrevHonors,
+    showPhysicalPrevHonors:
+      typeof raw.showPhysicalPrevHonors === 'boolean'
+        ? raw.showPhysicalPrevHonors
+        : defaults.showPhysicalPrevHonors,
+    cohortName:
+      typeof raw.cohortName === 'string' && raw.cohortName.trim().length > 0
+        ? raw.cohortName.trim()
+        : defaults.cohortName,
+    gameshowUrl:
+      typeof raw.gameshowUrl === 'string' ? raw.gameshowUrl.trim() : '',
   };
 }
 
@@ -309,6 +492,12 @@ function mapRowToMember(row: MemberRow): Member {
     inactiveDate: row.inactive_date
       ? String(row.inactive_date).slice(0, 10)
       : undefined,
+    finalGoal: normalizeFinalGoal(row.final_goal),
+    isActive:
+      typeof row.is_active === 'boolean'
+        ? row.is_active
+        : row.status !== 'inactive',
+    avatarUrl: typeof row.avatar_url === 'string' ? row.avatar_url.trim() : '',
   };
 }
 
@@ -325,6 +514,97 @@ function mapMemberToRow(member: Member): MemberRow {
       member.status === 'inactive' && member.inactiveDate
         ? member.inactiveDate
         : null,
+    final_goal: normalizeFinalGoal(member.finalGoal),
+    is_active:
+      typeof member.isActive === 'boolean'
+        ? member.isActive
+        : member.status === 'active',
+    avatar_url: (member.avatarUrl ?? '').trim(),
+  };
+}
+
+function mapMemberToLegacyRow(
+  member: Member
+): Omit<MemberRow, 'final_goal' | 'is_active' | 'avatar_url'> {
+  return {
+    id: member.id,
+    stt: member.stt,
+    full_name: member.fullName,
+    group_code: member.group,
+    role: member.role,
+    status: member.status,
+    joined_date: member.joinedDate,
+    inactive_date:
+      member.status === 'inactive' && member.inactiveDate
+        ? member.inactiveDate
+        : null,
+  };
+}
+
+function mapRowToPtWeek(row: PtWeekRow): PtWeek {
+  return {
+    id: String(row.id),
+    weekNumber: Number(row.week_number),
+    title: row.title,
+    startDate: String(row.start_date).slice(0, 10),
+    endDate: String(row.end_date).slice(0, 10),
+    createdAt: row.created_at,
+  };
+}
+
+function mapPtWeekToRow(week: PtWeek): PtWeekRow {
+  return {
+    id: week.id,
+    week_number: week.weekNumber,
+    title: week.title,
+    start_date: week.startDate,
+    end_date: week.endDate,
+  };
+}
+
+function mapRowToPtRecord(row: PtWeeklyRecordRow): PtWeeklyRecord {
+  const dailyLogs = normalizePtDailyLogs(row.daily_logs);
+  const breakdown = computePtKmBreakdown(dailyLogs);
+  const nominationStatus = normalizePtNominationStatus(
+    row.nomination_status,
+    Boolean(row.is_nominated)
+  );
+  return {
+    id: String(row.id),
+    weekId: String(row.week_id),
+    memberId: String(row.member_id),
+    dailyLogs,
+    totalKm: breakdown.totalKm,
+    status: normalizePtStatus(row.status),
+    note: row.note ?? '',
+    isNominated: nominationStatus !== 'none',
+    nominationStatus,
+    updatedAt: row.updated_at || new Date().toISOString(),
+  };
+}
+
+function mapPtRecordToRow(
+  record: PtWeeklyRecord,
+  actorRole?: AuthLevel
+): PtWeeklyRecordRow {
+  const dailyLogs = normalizePtDailyLogs(record.dailyLogs);
+  const breakdown = computePtKmBreakdown(dailyLogs);
+  const nominationStatus = normalizePtNominationStatus(
+    record.nominationStatus,
+    record.isNominated
+  );
+  return {
+    id: record.id,
+    week_id: record.weekId,
+    member_id: record.memberId,
+    daily_logs: dailyLogs,
+    total_km: breakdown.totalKm,
+    status: normalizePtStatus(record.status),
+    note: record.note ?? '',
+    is_nominated: nominationStatus !== 'none',
+    nomination_status: nominationStatus,
+    updated_by_role: actorRole ?? null,
+    updated_at: record.updatedAt || new Date().toISOString(),
   };
 }
 
@@ -384,7 +664,10 @@ function mapLogToRow(log: DailyLog): DailyLogRow {
   };
 }
 
-function mapRowToUiSettings(row: AppSettingsRow | null): UiSettings {
+function mapRowToUiSettings(
+  row: Partial<AppSettingsRow> | null,
+  preservedGameshowUrl = ''
+): UiSettings {
   if (!row) return cloneDefaultUiSettings();
   return sanitizeUiSettings({
     appName: row.app_name,
@@ -393,10 +676,20 @@ function mapRowToUiSettings(row: AppSettingsRow | null): UiSettings {
     showGroupSummary: row.show_group_summary,
     showPercentage: row.show_percentage,
     allowGroupOfficerViewOtherGroups: row.allow_group_officer_view_other_groups,
+    showLearningPrevHonors:
+      typeof row.show_learning_prev_honors === 'boolean'
+        ? row.show_learning_prev_honors
+        : DEFAULT_UI_SETTINGS.showLearningPrevHonors,
+    showPhysicalPrevHonors:
+      typeof row.show_physical_prev_honors === 'boolean'
+        ? row.show_physical_prev_honors
+        : DEFAULT_UI_SETTINGS.showPhysicalPrevHonors,
+    cohortName: row.cohort_name ?? DEFAULT_UI_SETTINGS.cohortName,
+    gameshowUrl: row.gameshow_url ?? preservedGameshowUrl,
   });
 }
 
-function mapUiSettingsToRow(settings: UiSettings): AppSettingsRow {
+function mapUiSettingsToRow(settings: UiSettings): Omit<AppSettingsRow, 'cohort_name' | 'gameshow_url'> {
   const clean = sanitizeUiSettings(settings);
   return {
     id: 'default',
@@ -407,6 +700,8 @@ function mapUiSettingsToRow(settings: UiSettings): AppSettingsRow {
     show_percentage: clean.showPercentage,
     allow_group_officer_view_other_groups:
       clean.allowGroupOfficerViewOtherGroups,
+    show_learning_prev_honors: clean.showLearningPrevHonors,
+    show_physical_prev_honors: clean.showPhysicalPrevHonors,
   };
 }
 
@@ -512,6 +807,9 @@ export class HybridLearningDataService implements ILearningDataService {
       accounts: this.getAccounts(),
       uiSettings: this.getUiSettings(),
       groupNotes: this.getGroupNotes(),
+      ptWeeks: this.getPtWeeks(),
+      ptRecords: this.getPtRecords(),
+      learningHonors: this.getLearningHonors(),
     };
   }
 
@@ -519,6 +817,13 @@ export class HybridLearningDataService implements ILearningDataService {
     if (!supabase) return null;
 
     try {
+      const activeSession = this.getAuthSession();
+      const sessionRole = activeSession
+        ? normalizeAccountRole(activeSession.role, activeSession.username)
+        : 'guest';
+      const canReadGameshowUrl =
+        sessionRole === 'admin' || sessionRole === 'banthechat';
+
       const [
         membersRes,
         weeksRes,
@@ -526,6 +831,9 @@ export class HybridLearningDataService implements ILearningDataService {
         settingsRes,
         notesRes,
         accountsRes,
+        ptWeeksRes,
+        ptRecordsRes,
+        learningHonorsRes,
       ] = await Promise.all([
         supabase
           .from('members')
@@ -538,12 +846,85 @@ export class HybridLearningDataService implements ILearningDataService {
         supabase.from('daily_logs').select('*'),
         supabase
           .from('app_settings')
-          .select('*')
+          .select(
+            'id, app_name, app_subtitle, group_names, show_group_summary, show_percentage, allow_group_officer_view_other_groups, show_learning_prev_honors, show_physical_prev_honors, cohort_name'
+          )
           .eq('id', 'default')
           .maybeSingle(),
         supabase.from('group_notes').select('*'),
         supabase.from('app_accounts').select('*'),
+        supabase
+          .from('pt_weeks')
+          .select('*')
+          .order('week_number', { ascending: true }),
+        supabase.from('pt_weekly_records').select('*'),
+        supabase.from('learning_honors').select('*'),
       ]);
+
+      // Fallback nếu cột cohort_name chưa được migrate trên bảng app_settings
+      let resolvedSettingsRow: Partial<AppSettingsRow> | null =
+        !settingsRes.error && settingsRes.data
+          ? (settingsRes.data as Partial<AppSettingsRow>)
+          : null;
+
+      if (settingsRes.error) {
+        const legacySettingsRes = await supabase
+          .from('app_settings')
+          .select(
+            'id, app_name, app_subtitle, group_names, show_group_summary, show_percentage, allow_group_officer_view_other_groups'
+          )
+          .eq('id', 'default')
+          .maybeSingle();
+        if (!legacySettingsRes.error && legacySettingsRes.data) {
+          resolvedSettingsRow = legacySettingsRes.data as Partial<AppSettingsRow>;
+        }
+      }
+
+      if (resolvedSettingsRow && !resolvedSettingsRow.cohort_name) {
+        try {
+          const { data: cohortData } = await supabase.rpc(
+            'get_public_cohort_name'
+          );
+          if (typeof cohortData === 'string' && cohortData.trim()) {
+            resolvedSettingsRow = {
+              ...resolvedSettingsRow,
+              cohort_name: cohortData.trim(),
+            };
+          }
+        } catch {
+          // ignore if RPC not created yet
+        }
+      }
+
+      let resolvedGameshowUrl = '';
+      if (canReadGameshowUrl && activeSession) {
+        try {
+          const { data: urlData, error: urlErr } = await supabase.rpc(
+            'get_pt_gameshow_url',
+            {
+              p_username: activeSession.username,
+              p_password: activeSession.password,
+            }
+          );
+          if (!urlErr && typeof urlData === 'string') {
+            resolvedGameshowUrl = urlData.trim();
+          } else if (urlErr) {
+            const directRes = await supabase
+              .from('app_settings')
+              .select('gameshow_url')
+              .eq('id', 'default')
+              .maybeSingle();
+            if (!directRes.error && directRes.data) {
+              resolvedGameshowUrl = String(
+                (directRes.data as { gameshow_url?: string | null })
+                  .gameshow_url ?? ''
+              ).trim();
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
 
       let accounts = this.getAccounts();
       if (
@@ -574,10 +955,9 @@ export class HybridLearningDataService implements ILearningDataService {
       );
       const logs = ((logsRes.data ?? []) as DailyLogRow[]).map(mapRowToLog);
 
-      const uiSettings =
-        !settingsRes.error && settingsRes.data
-          ? mapRowToUiSettings(settingsRes.data as AppSettingsRow)
-          : this.getUiSettings();
+      const uiSettings = resolvedSettingsRow
+        ? mapRowToUiSettings(resolvedSettingsRow, resolvedGameshowUrl)
+        : this.getUiSettings();
 
       const groupNotes: GroupPresentationNoteMap = {};
       if (!notesRes.error && Array.isArray(notesRes.data)) {
@@ -590,6 +970,25 @@ export class HybridLearningDataService implements ILearningDataService {
         }
       }
 
+      const ptWeeks =
+        !ptWeeksRes.error && Array.isArray(ptWeeksRes.data)
+          ? normalizePtWeekOrder(
+              (ptWeeksRes.data as PtWeekRow[]).map(mapRowToPtWeek)
+            )
+          : this.getPtWeeks();
+
+      const ptRecords =
+        !ptRecordsRes.error && Array.isArray(ptRecordsRes.data)
+          ? (ptRecordsRes.data as PtWeeklyRecordRow[]).map(mapRowToPtRecord)
+          : this.getPtRecords();
+
+      const learningHonors =
+        !learningHonorsRes.error && Array.isArray(learningHonorsRes.data)
+          ? (learningHonorsRes.data as LearningHonorRow[]).map(
+              mapRowToLearningHonor
+            )
+          : this.getLearningHonors();
+
       // Cập nhật cache localStorage theo đúng dữ liệu thật từ Supabase
       writeStorageValue(STORAGE_KEYS.MEMBERS, members);
       writeStorageValue(STORAGE_KEYS.WEEKS, weeks);
@@ -597,6 +996,15 @@ export class HybridLearningDataService implements ILearningDataService {
       writeStorageValue(STORAGE_KEYS.UI_SETTINGS, uiSettings);
       writeStorageValue(STORAGE_KEYS.GROUP_NOTES, groupNotes);
       writeStorageValue(STORAGE_KEYS.ACCOUNTS, accounts);
+      if (!ptWeeksRes.error) {
+        writeStorageValue(STORAGE_KEYS.PT_WEEKS, ptWeeks);
+      }
+      if (!ptRecordsRes.error) {
+        writeStorageValue(STORAGE_KEYS.PT_RECORDS, ptRecords);
+      }
+      if (!learningHonorsRes.error) {
+        writeStorageValue(STORAGE_KEYS.LEARNING_HONORS, learningHonors);
+      }
 
       return {
         members,
@@ -605,6 +1013,9 @@ export class HybridLearningDataService implements ILearningDataService {
         accounts,
         uiSettings,
         groupNotes,
+        ptWeeks,
+        ptRecords,
+        learningHonors,
       };
     } catch (error) {
       console.warn(
@@ -698,6 +1109,21 @@ export class HybridLearningDataService implements ILearningDataService {
         { event: '*', schema: 'public', table: 'app_accounts' },
         triggerRefresh
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'pt_weeks' },
+        triggerRefresh
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'pt_weekly_records' },
+        triggerRefresh
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'learning_honors' },
+        triggerRefresh
+      )
       .subscribe();
 
     const handleWindowFocus = () => {
@@ -723,33 +1149,100 @@ export class HybridLearningDataService implements ILearningDataService {
     ).map((m) => ({
       ...m,
       group: normalizeGroupId(m.group) ?? 'G1',
+      finalGoal: normalizeFinalGoal(m.finalGoal),
+      isActive:
+        typeof m.isActive === 'boolean' ? m.isActive : m.status !== 'inactive',
+      avatarUrl: typeof m.avatarUrl === 'string' ? m.avatarUrl.trim() : '',
     }));
     return normalizeMemberOrder(members);
   }
 
   saveMember(member: Member): Member[] {
     const current = this.getMembers();
-    const existsIndex = current.findIndex((m) => m.id === member.id);
-    let next: Member[];
+    const existing = current.find((m) => m.id === member.id);
+    const normalizedMember: Member = {
+      ...member,
+      finalGoal: normalizeFinalGoal(member.finalGoal ?? existing?.finalGoal),
+      isActive:
+        typeof member.isActive === 'boolean'
+          ? member.isActive
+          : member.status === 'active',
+      avatarUrl:
+        member.avatarUrl !== undefined
+          ? member.avatarUrl.trim()
+          : (existing?.avatarUrl ?? ''),
+    };
 
-    if (existsIndex >= 0) {
-      next = current.map((m) => (m.id === member.id ? { ...member } : m));
+    let next: Member[];
+    if (existing) {
+      next = current.map((m) =>
+        m.id === normalizedMember.id ? normalizedMember : m
+      );
     } else {
-      next = [...current, { ...member }];
+      next = [...current, normalizedMember];
     }
 
     const sorted = normalizeMemberOrder(next);
     writeStorageValue(STORAGE_KEYS.MEMBERS, sorted);
 
     if (supabase) {
-      void supabase
+      const client = supabase;
+      void client
         .from('members')
-        .upsert([mapMemberToRow(member)], { onConflict: 'id' })
+        .upsert([mapMemberToRow(normalizedMember)], { onConflict: 'id' })
         .then(({ error }) => {
           if (error) {
-            console.warn('[Supabase] Lỗi lưu thành viên:', error.message);
+            console.warn(
+              '[Supabase] Lỗi lưu thành viên (thử fallback cột cũ):',
+              error.message
+            );
+            void client
+              .from('members')
+              .upsert([mapMemberToLegacyRow(normalizedMember)], {
+                onConflict: 'id',
+              });
           }
         });
+    }
+
+    // Tự động thêm thành viên mới (hoặc vừa kích hoạt lại) vào tuần Thể Chất mới nhất,
+    // tuyệt đối không thêm ngược về các tuần quá khứ
+    const becameActive =
+      normalizedMember.isActive !== false &&
+      (!existing || existing.isActive === false);
+    if (becameActive) {
+      const ptWeeks = this.getPtWeeks();
+      if (ptWeeks.length > 0) {
+        const latestWeek = ptWeeks[ptWeeks.length - 1];
+        const ptRecords = this.getPtRecords();
+        const alreadyInLatest = ptRecords.some(
+          (r) =>
+            r.weekId === latestWeek.id && r.memberId === normalizedMember.id
+        );
+        if (!alreadyInLatest) {
+          const newRecord: PtWeeklyRecord = {
+            id: generateUuid(),
+            weekId: latestWeek.id,
+            memberId: normalizedMember.id,
+            dailyLogs: createEmptyPtDailyLogs(),
+            totalKm: 0,
+            status: 'Chưa đạt',
+            note: '',
+            isNominated: false,
+            nominationStatus: 'none',
+            updatedAt: new Date().toISOString(),
+          };
+          const nextPtRecords = [...ptRecords, newRecord];
+          writeStorageValue(STORAGE_KEYS.PT_RECORDS, nextPtRecords);
+          if (supabase) {
+            void supabase
+              .from('pt_weekly_records')
+              .upsert([mapPtRecordToRow(newRecord)], {
+                onConflict: 'week_id,member_id',
+              });
+          }
+        }
+      }
     }
 
     return sorted;
@@ -758,13 +1251,22 @@ export class HybridLearningDataService implements ILearningDataService {
   deleteMember(memberId: string): LearningDataset {
     const nextMembers = this.getMembers().filter((m) => m.id !== memberId);
     const nextLogs = this.getLogs().filter((l) => l.memberId !== memberId);
+    const nextPtRecords = this.getPtRecords().filter(
+      (r) => r.memberId !== memberId
+    );
+    const nextLearningHonors = this.getLearningHonors().filter(
+      (r) => r.memberId !== memberId
+    );
     const weeks = this.getWeeks();
+    const ptWeeks = this.getPtWeeks();
     const accounts = this.getAccounts();
     const uiSettings = this.getUiSettings();
     const groupNotes = this.getGroupNotes();
 
     writeStorageValue(STORAGE_KEYS.MEMBERS, nextMembers);
     writeStorageValue(STORAGE_KEYS.LOGS, nextLogs);
+    writeStorageValue(STORAGE_KEYS.PT_RECORDS, nextPtRecords);
+    writeStorageValue(STORAGE_KEYS.LEARNING_HONORS, nextLearningHonors);
 
     if (supabase) {
       void supabase
@@ -785,6 +1287,9 @@ export class HybridLearningDataService implements ILearningDataService {
       accounts,
       uiSettings,
       groupNotes,
+      ptWeeks,
+      ptRecords: nextPtRecords,
+      learningHonors: nextLearningHonors,
     };
   }
 
@@ -1087,6 +1592,123 @@ export class HybridLearningDataService implements ILearningDataService {
     });
   }
 
+  async createAccount(input: {
+    username: string;
+    password: string;
+    displayName: string;
+    role: AccountRole;
+    assignedGroup: GroupId | null;
+  }): Promise<UserAccount[]> {
+    const usernameClean = input.username.trim().toLowerCase();
+    const displayNameClean = input.displayName.trim() || usernameClean;
+    const passwordClean = input.password.trim();
+    const normalizedRole = normalizeAccountRole(input.role, usernameClean);
+    const isGroup =
+      normalizedRole === 'group' || normalizedRole === 'group_officer';
+    const assignedGroup = isGroup
+      ? normalizeGroupId(input.assignedGroup, usernameClean) ?? 'G1'
+      : null;
+    const numericGroupId = isGroup
+      ? normalizeNumericGroupId(assignedGroup, usernameClean)
+      : null;
+
+    const current = this.getAccounts();
+    if (
+      current.some(
+        (acc) => acc.username.toLowerCase() === usernameClean
+      )
+    ) {
+      throw new Error(`Tên đăng nhập "${usernameClean}" đã tồn tại.`);
+    }
+
+    const dbRole = isGroup ? 'group_officer' : normalizedRole;
+    const newAccount: UserAccount = {
+      id: `acc-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      username: usernameClean,
+      password: passwordClean,
+      displayName: displayNameClean,
+      role: normalizedRole,
+      group_id: numericGroupId,
+      groupId: numericGroupId,
+      assignedGroup,
+    };
+
+    if (supabase) {
+      let { data, error } = await supabase
+        .from('app_accounts')
+        .insert([
+          {
+            username: usernameClean,
+            password: passwordClean,
+            name: displayNameClean,
+            role: isGroup ? 'group' : normalizedRole,
+            group_id: numericGroupId,
+          },
+        ])
+        .select('*')
+        .maybeSingle();
+
+      if (error) {
+        const fallbackInsert = await supabase
+          .from('app_accounts')
+          .insert([
+            {
+              id: newAccount.id,
+              username: usernameClean,
+              password: passwordClean,
+              name: displayNameClean,
+              role: dbRole,
+              group_id: assignedGroup,
+            },
+          ])
+          .select('*')
+          .maybeSingle();
+        data = fallbackInsert.data;
+        error = fallbackInsert.error;
+      }
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      const mapped = data ? mapRowToAccount(data as AccountRow) : newAccount;
+      const next = [...current, mapped];
+      writeStorageValue(STORAGE_KEYS.ACCOUNTS, next);
+      return next;
+    }
+
+    const next = [...current, newAccount];
+    writeStorageValue(STORAGE_KEYS.ACCOUNTS, next);
+    return next;
+  }
+
+  async deleteAccount(accountId: string): Promise<UserAccount[]> {
+    const current = this.getAccounts();
+    const target = current.find(
+      (a) =>
+        a.id === accountId ||
+        a.username.toLowerCase() === accountId.toLowerCase()
+    );
+    if (!target) return current;
+    if (target.username.toLowerCase() === 'admin' || target.id === 'acc-admin') {
+      throw new Error('Không thể xóa tài khoản Quản trị viên gốc.');
+    }
+
+    if (supabase) {
+      const { error } = await supabase
+        .from('app_accounts')
+        .delete()
+        .ilike('username', target.username);
+      if (error) {
+        throw new Error(error.message);
+      }
+    }
+
+    const next = current.filter((a) => a.id !== target.id);
+    writeStorageValue(STORAGE_KEYS.ACCOUNTS, next);
+    return next;
+  }
+
   getAuthSession(): AuthSession | null {
     try {
       const rawSession = window.localStorage.getItem(STORAGE_KEYS.AUTH_SESSION);
@@ -1379,6 +2001,48 @@ export class HybridLearningDataService implements ILearningDataService {
     return clean;
   }
 
+  async savePtSystemSettings(settings: {
+    cohortName: string;
+    gameshowUrl: string;
+  }): Promise<UiSettings> {
+    const current = this.getUiSettings();
+    const next: UiSettings = {
+      ...current,
+      cohortName: settings.cohortName.trim() || DEFAULT_UI_SETTINGS.cohortName,
+      gameshowUrl: settings.gameshowUrl.trim(),
+    };
+    writeStorageValue(STORAGE_KEYS.UI_SETTINGS, next);
+
+    if (supabase) {
+      const activeSession = this.getAuthSession();
+      if (!activeSession) {
+        throw new Error('Cần đăng nhập Quản trị viên để lưu cài đặt.');
+      }
+      const { error } = await supabase.rpc('save_pt_settings', {
+        p_username: activeSession.username,
+        p_password: activeSession.password,
+        p_cohort_name: next.cohortName,
+        p_gameshow_url: next.gameshowUrl,
+      });
+
+      if (error) {
+        // Fallback nếu DB chưa chạy migration tạo RPC save_pt_settings
+        const { error: directErr } = await supabase
+          .from('app_settings')
+          .update({
+            cohort_name: next.cohortName,
+            gameshow_url: next.gameshowUrl,
+          })
+          .eq('id', 'default');
+        if (directErr) {
+          throw new Error(directErr.message);
+        }
+      }
+    }
+
+    return next;
+  }
+
   getGroupNotes(): GroupPresentationNoteMap {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEYS.GROUP_NOTES);
@@ -1447,6 +2111,438 @@ export class HybridLearningDataService implements ILearningDataService {
     }
 
     return next;
+  }
+
+  // ==========================================================================
+  // Ban Thể Chất: Tuần & Bản ghi rèn luyện tuần
+  // ==========================================================================
+
+  getPtWeeks(): PtWeek[] {
+    const weeks = readStorageArray<PtWeek>(
+      STORAGE_KEYS.PT_WEEKS,
+      cloneSeedPtWeeks
+    );
+    return normalizePtWeekOrder(weeks);
+  }
+
+  getPtRecords(): PtWeeklyRecord[] {
+    const records = readStorageArray<PtWeeklyRecord>(
+      STORAGE_KEYS.PT_RECORDS,
+      cloneSeedPtRecords
+    );
+    return records.map((r) => {
+      const dailyLogs = normalizePtDailyLogs(r.dailyLogs);
+      const bd = computePtKmBreakdown(dailyLogs);
+      const nominationStatus = normalizePtNominationStatus(
+        r.nominationStatus,
+        r.isNominated
+      );
+      return {
+        ...r,
+        dailyLogs,
+        totalKm: bd.totalKm,
+        status: normalizePtStatus(r.status),
+        note: r.note ?? '',
+        isNominated: nominationStatus !== 'none',
+        nominationStatus,
+        updatedAt: r.updatedAt || new Date().toISOString(),
+      };
+    });
+  }
+
+  async createPtWeek(input: {
+    weekNumber: number;
+    title: string;
+    startDate: string;
+    endDate: string;
+  }): Promise<{
+    ptWeeks: PtWeek[];
+    ptRecords: PtWeeklyRecord[];
+    createdWeek: PtWeek;
+  }> {
+    const weekId = generateUuid();
+    const createdWeek: PtWeek = {
+      id: weekId,
+      weekNumber: input.weekNumber,
+      title: input.title.trim() || `Tuần ${input.weekNumber}`,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      createdAt: new Date().toISOString(),
+    };
+
+    const currentWeeks = this.getPtWeeks();
+    let finalWeek = createdWeek;
+
+    if (supabase) {
+      const { data: weekRow, error: weekError } = await supabase
+        .from('pt_weeks')
+        .insert([mapPtWeekToRow(createdWeek)])
+        .select('*')
+        .single();
+      if (weekError) {
+        throw new Error(weekError.message);
+      }
+      if (weekRow) {
+        finalWeek = mapRowToPtWeek(weekRow as PtWeekRow);
+      }
+    }
+
+    const nextWeeks = normalizePtWeekOrder([...currentWeeks, finalWeek]);
+    writeStorageValue(STORAGE_KEYS.PT_WEEKS, nextWeeks);
+
+    // Khởi tạo sẵn pt_weekly_records cho toàn bộ thành viên is_active = true
+    const activeMembers = this.getMembers().filter(
+      (m) => m.isActive !== false
+    );
+    const nowIso = new Date().toISOString();
+    const newRecords: PtWeeklyRecord[] = activeMembers.map((member) => ({
+      id: generateUuid(),
+      weekId: finalWeek.id,
+      memberId: member.id,
+      dailyLogs: createEmptyPtDailyLogs(),
+      totalKm: 0,
+      status: 'Chưa đạt',
+      note: '',
+      isNominated: false,
+      nominationStatus: 'none',
+      updatedAt: nowIso,
+    }));
+
+    let persistedRecords = newRecords;
+    if (supabase && newRecords.length > 0) {
+      const { data: insertedRows, error: recError } = await supabase
+        .from('pt_weekly_records')
+        .upsert(
+          newRecords.map((r) => mapPtRecordToRow(r)),
+          { onConflict: 'week_id,member_id' }
+        )
+        .select('*');
+      if (recError) {
+        throw new Error(recError.message);
+      }
+      if (Array.isArray(insertedRows)) {
+        persistedRecords = (insertedRows as PtWeeklyRecordRow[]).map(
+          mapRowToPtRecord
+        );
+      }
+    }
+
+    const existingRecords = this.getPtRecords().filter(
+      (r) => r.weekId !== finalWeek.id
+    );
+    const nextRecords = [...existingRecords, ...persistedRecords];
+    writeStorageValue(STORAGE_KEYS.PT_RECORDS, nextRecords);
+
+    return {
+      ptWeeks: nextWeeks,
+      ptRecords: nextRecords,
+      createdWeek: finalWeek,
+    };
+  }
+
+  async updatePtWeek(week: PtWeek): Promise<PtWeek[]> {
+    const normalized: PtWeek = {
+      ...week,
+      title: week.title.trim() || `Tuần ${week.weekNumber}`,
+    };
+
+    if (supabase) {
+      const { error } = await supabase
+        .from('pt_weeks')
+        .update({
+          week_number: normalized.weekNumber,
+          title: normalized.title,
+          start_date: normalized.startDate,
+          end_date: normalized.endDate,
+        })
+        .eq('id', normalized.id);
+      if (error) {
+        throw new Error(error.message);
+      }
+    }
+
+    const next = normalizePtWeekOrder(
+      this.getPtWeeks().map((w) => (w.id === normalized.id ? normalized : w))
+    );
+    writeStorageValue(STORAGE_KEYS.PT_WEEKS, next);
+    return next;
+  }
+
+  async deletePtWeek(weekId: string): Promise<{
+    ptWeeks: PtWeek[];
+    ptRecords: PtWeeklyRecord[];
+  }> {
+    if (supabase) {
+      const { error } = await supabase
+        .from('pt_weeks')
+        .delete()
+        .eq('id', weekId);
+      if (error) {
+        throw new Error(error.message);
+      }
+    }
+
+    const nextWeeks = this.getPtWeeks().filter((w) => w.id !== weekId);
+    const nextRecords = this.getPtRecords().filter((r) => r.weekId !== weekId);
+    writeStorageValue(STORAGE_KEYS.PT_WEEKS, nextWeeks);
+    writeStorageValue(STORAGE_KEYS.PT_RECORDS, nextRecords);
+
+    return {
+      ptWeeks: nextWeeks,
+      ptRecords: nextRecords,
+    };
+  }
+
+  async syncActiveMembersToPtWeek(weekId: string): Promise<{
+    ptRecords: PtWeeklyRecord[];
+    addedCount: number;
+  }> {
+    const currentRecords = this.getPtRecords();
+    const existingMemberIds = new Set(
+      currentRecords.filter((r) => r.weekId === weekId).map((r) => r.memberId)
+    );
+    const missingActiveMembers = this.getMembers().filter(
+      (m) => m.isActive !== false && !existingMemberIds.has(m.id)
+    );
+
+    if (missingActiveMembers.length === 0) {
+      return { ptRecords: currentRecords, addedCount: 0 };
+    }
+
+    const nowIso = new Date().toISOString();
+    const newRecords: PtWeeklyRecord[] = missingActiveMembers.map((member) => ({
+      id: generateUuid(),
+      weekId,
+      memberId: member.id,
+      dailyLogs: createEmptyPtDailyLogs(),
+      totalKm: 0,
+      status: 'Chưa đạt',
+      note: '',
+      isNominated: false,
+      nominationStatus: 'none',
+      updatedAt: nowIso,
+    }));
+
+    let inserted = newRecords;
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('pt_weekly_records')
+        .upsert(
+          newRecords.map((r) => mapPtRecordToRow(r)),
+          { onConflict: 'week_id,member_id' }
+        )
+        .select('*');
+      if (error) {
+        throw new Error(error.message);
+      }
+      if (Array.isArray(data)) {
+        inserted = (data as PtWeeklyRecordRow[]).map(mapRowToPtRecord);
+      }
+    }
+
+    const nextRecords = [...currentRecords, ...inserted];
+    writeStorageValue(STORAGE_KEYS.PT_RECORDS, nextRecords);
+    return {
+      ptRecords: nextRecords,
+      addedCount: inserted.length,
+    };
+  }
+
+  async upsertPtWeeklyRecord(
+    record: PtWeeklyRecord,
+    actorRole: AuthLevel
+  ): Promise<PtWeeklyRecord[]> {
+    const dailyLogs = normalizePtDailyLogs(record.dailyLogs);
+    const bd = computePtKmBreakdown(dailyLogs);
+    const nominationStatus = normalizePtNominationStatus(
+      record.nominationStatus,
+      record.isNominated
+    );
+    const normalized: PtWeeklyRecord = {
+      ...record,
+      id: record.id || generateUuid(),
+      dailyLogs,
+      totalKm: bd.totalKm,
+      status: normalizePtStatus(record.status),
+      note: record.note ?? '',
+      isNominated: nominationStatus !== 'none',
+      nominationStatus,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const current = this.getPtRecords();
+    const exists = current.some(
+      (r) =>
+        r.id === normalized.id ||
+        (r.weekId === normalized.weekId && r.memberId === normalized.memberId)
+    );
+    const optimistic = exists
+      ? current.map((r) =>
+          r.id === normalized.id ||
+          (r.weekId === normalized.weekId && r.memberId === normalized.memberId)
+            ? normalized
+            : r
+        )
+      : [...current, normalized];
+
+    writeStorageValue(STORAGE_KEYS.PT_RECORDS, optimistic);
+
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('pt_weekly_records')
+        .upsert([mapPtRecordToRow(normalized, actorRole)], {
+          onConflict: 'week_id,member_id',
+        })
+        .select('*')
+        .maybeSingle();
+
+      if (error) {
+        console.warn('[Supabase] Lỗi lưu bản ghi Thể Chất:', error.message);
+        throw new Error(error.message);
+      }
+
+      if (data) {
+        const persisted = mapRowToPtRecord(data as PtWeeklyRecordRow);
+        const synced = optimistic.map((r) =>
+          r.weekId === persisted.weekId && r.memberId === persisted.memberId
+            ? persisted
+            : r
+        );
+        writeStorageValue(STORAGE_KEYS.PT_RECORDS, synced);
+        return synced;
+      }
+    }
+
+    return optimistic;
+  }
+
+  async deletePtWeeklyRecord(
+    weekId: string,
+    memberId: string
+  ): Promise<PtWeeklyRecord[]> {
+    if (supabase) {
+      const { error } = await supabase
+        .from('pt_weekly_records')
+        .delete()
+        .eq('week_id', weekId)
+        .eq('member_id', memberId);
+      if (error) {
+        throw new Error(error.message);
+      }
+    }
+
+    const next = this.getPtRecords().filter(
+      (r) => !(r.weekId === weekId && r.memberId === memberId)
+    );
+    writeStorageValue(STORAGE_KEYS.PT_RECORDS, next);
+    return next;
+  }
+
+  // ==========================================================================
+  // Ban Học Tập: Đề xuất & Duyệt Vinh Danh Học Tập theo tuần
+  // ==========================================================================
+
+  getLearningHonors(): LearningHonorRecord[] {
+    const records = readStorageArray<LearningHonorRecord>(
+      STORAGE_KEYS.LEARNING_HONORS,
+      cloneSeedLearningHonors
+    );
+    return records.map((r) => {
+      const nominationStatus = normalizePtNominationStatus(
+        r.nominationStatus,
+        r.isNominated
+      );
+      return {
+        ...r,
+        isNominated: nominationStatus !== 'none',
+        nominationStatus,
+        reason: r.reason ?? '',
+        updatedAt: r.updatedAt || new Date().toISOString(),
+      };
+    });
+  }
+
+  async upsertLearningHonor(
+    input: {
+      weekNumber: number;
+      memberId: string;
+      nominationStatus: PtNominationStatus;
+      reason?: string;
+    },
+    actorRole: AuthLevel
+  ): Promise<LearningHonorRecord[]> {
+    const current = this.getLearningHonors();
+    const existing = current.find(
+      (r) =>
+        r.weekNumber === input.weekNumber && r.memberId === input.memberId
+    );
+    const nominationStatus = normalizePtNominationStatus(
+      input.nominationStatus,
+      input.nominationStatus !== 'none'
+    );
+    const record: LearningHonorRecord = {
+      id: existing?.id || generateUuid(),
+      weekNumber: input.weekNumber,
+      memberId: input.memberId,
+      isNominated: nominationStatus !== 'none',
+      nominationStatus,
+      reason:
+        input.reason !== undefined
+          ? input.reason
+          : (existing?.reason ?? ''),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const optimistic = existing
+      ? current.map((r) =>
+          r.weekNumber === record.weekNumber && r.memberId === record.memberId
+            ? record
+            : r
+        )
+      : [...current, record];
+
+    writeStorageValue(STORAGE_KEYS.LEARNING_HONORS, optimistic);
+
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('learning_honors')
+        .upsert(
+          [
+            {
+              id: record.id,
+              week_number: record.weekNumber,
+              member_id: record.memberId,
+              is_nominated: record.isNominated,
+              nomination_status: record.nominationStatus,
+              reason: record.reason,
+              updated_by_role: actorRole,
+              updated_at: record.updatedAt,
+            },
+          ],
+          { onConflict: 'week_number,member_id' }
+        )
+        .select('*')
+        .maybeSingle();
+
+      if (error) {
+        console.warn('[Supabase] Lỗi lưu vinh danh học tập:', error.message);
+        throw new Error(error.message);
+      }
+
+      if (data) {
+        const persisted = mapRowToLearningHonor(data as LearningHonorRow);
+        const synced = optimistic.map((r) =>
+          r.weekNumber === persisted.weekNumber &&
+          r.memberId === persisted.memberId
+            ? persisted
+            : r
+        );
+        writeStorageValue(STORAGE_KEYS.LEARNING_HONORS, synced);
+        return synced;
+      }
+    }
+
+    return optimistic;
   }
 }
 

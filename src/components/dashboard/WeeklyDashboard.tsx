@@ -1,19 +1,27 @@
 import React, { useMemo, useState } from 'react';
 import { Maximize2, Minimize2, Presentation } from 'lucide-react';
 import {
+  AuthLevel,
   DailyLog,
+  getGroupDisplayName,
   getGroupPresentationNoteKey,
   GroupId,
   GroupPresentationNoteMap,
+  LearningHonorRecord,
   Member,
   UiSettings,
   WeekConfig,
 } from '../../types';
 import { computeWeeklyDashboard, formatDateVN } from '../../utils/analytics';
+import {
+  PrevWeekHonorBanner,
+  PrevWeekHonorEntry,
+} from '../common/PrevWeekHonorBanner';
 import { DisplayControls } from '../layout/DisplayControls';
 import { GroupDetailModal } from './GroupDetailModal';
 import { GroupSummaryGrid } from './GroupSummaryGrid';
 import { KpiCards } from './KpiCards';
+import { LearningHonorBoard } from './LearningHonorBoard';
 import { MemberDetailsBoard } from './MemberDetailsBoard';
 
 interface WeeklyDashboardProps {
@@ -24,7 +32,12 @@ interface WeeklyDashboardProps {
   onSelectWeek: (weekNumber: number) => void;
   uiSettings: UiSettings;
   groupNotes: GroupPresentationNoteMap;
+  learningHonors: LearningHonorRecord[];
+  authLevel: AuthLevel;
   onSaveGroupNote: (weekNumber: number, group: GroupId, note: string) => void;
+  onUpdateMemberAvatar?: (member: Member, nextAvatarUrl: string) => void;
+  onToggleLearningPrevHonors?: () => void;
+  onOpenHonorManagement?: () => void;
   canUsePresentation: boolean;
   canViewIndividualDetails: boolean;
   lockedGroup: GroupId | null;
@@ -45,7 +58,12 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
   onSelectWeek,
   uiSettings,
   groupNotes,
+  learningHonors,
+  authLevel,
   onSaveGroupNote,
+  onUpdateMemberAvatar,
+  onToggleLearningPrevHonors,
+  onOpenHonorManagement,
   canUsePresentation,
   canViewIndividualDetails,
   lockedGroup,
@@ -62,6 +80,38 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
     () => weeks.find((w) => w.weekNumber === selectedWeek) ?? weeks[0],
     [weeks, selectedWeek]
   );
+
+  const prevWeek = useMemo(() => {
+    const sorted = [...weeks].sort((a, b) => a.weekNumber - b.weekNumber);
+    const idx = sorted.findIndex((w) => w.weekNumber === selectedWeek);
+    return idx > 0 ? sorted[idx - 1] : undefined;
+  }, [weeks, selectedWeek]);
+
+  const prevWeekHonorEntries = useMemo<PrevWeekHonorEntry[]>(() => {
+    if (!prevWeek) return [];
+    const memberById = new Map<string, Member>(members.map((m) => [m.id, m]));
+    const list: PrevWeekHonorEntry[] = [];
+    for (const h of learningHonors) {
+      if (
+        h.weekNumber !== prevWeek.weekNumber ||
+        h.nominationStatus !== 'approved'
+      ) {
+        continue;
+      }
+      const member = memberById.get(h.memberId);
+      if (!member) continue;
+      list.push({
+        member,
+        groupLabel: getGroupDisplayName(member.group, uiSettings.groupNames),
+        subtitle:
+          h.reason.trim() || 'Đạt chuẩn kỷ luật & lan tỏa năng lượng tích cực',
+      });
+    }
+    return list.sort((a, b) => a.member.stt - b.member.stt);
+  }, [prevWeek, learningHonors, members, uiSettings.groupNames]);
+
+  const canToggleLearningPrevHonors =
+    authLevel === 'admin' || authLevel === 'banhoctap';
 
   const stats = useMemo(
     () =>
@@ -80,9 +130,8 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
   }, [stats.groupSummaries, visibleGroupFilter]);
 
   const canClickGroup = (groupId: GroupId): boolean => {
-    if (canViewIndividualDetails) return true; // admin & banhoctap xem được cả 4 nhóm
-    if (lockedGroup && lockedGroup === groupId) return true; // cán sự nhóm xem được nhóm của mình
-    return false;
+    if (visibleGroupFilter && visibleGroupFilter !== groupId) return false;
+    return true;
   };
 
   const handleSelectGroupCard = (groupId: GroupId) => {
@@ -110,6 +159,19 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
           : ''
       }`}
     >
+      {/* Banner Vinh Danh Tuần Trước (Ban Học Tập — Admin & BHT được quyền ẩn/hiện) */}
+      {!isPresentationMode && onToggleLearningPrevHonors && (
+        <PrevWeekHonorBanner
+          division="learning"
+          prevWeekLabel={prevWeek?.label ?? null}
+          entries={prevWeekHonorEntries}
+          isVisibleToClass={uiSettings.showLearningPrevHonors}
+          canToggleVisibility={canToggleLearningPrevHonors}
+          onToggleVisibility={onToggleLearningPrevHonors}
+          onManageHonors={onOpenHonorManagement}
+        />
+      )}
+
       {/* Header / Presentation Bar */}
       {isPresentationMode && canUsePresentation ? (
         <div className="rounded-2xl bg-[#1E5631] dark:bg-[#1B2E22] text-white border border-[#18472A] dark:border-[#2F5A3F] p-5 sm:p-7">
@@ -187,12 +249,12 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
           </div>
         </div>
       ) : (
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-surface rounded-2xl border border-slate-200 p-5 sm:p-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-surface rounded-2xl border border-slate-200 p-4 sm:p-5">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
               Báo cáo tuần
             </p>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1 tracking-tight">
+            <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 mt-1 tracking-tight">
               {currentWeek
                 ? `${currentWeek.label}${currentWeek.topic ? `: ${currentWeek.topic}` : ''}`
                 : `Tuần ${selectedWeek}`}
@@ -219,7 +281,7 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
                 id="dashboard-week-select"
                 value={selectedWeek}
                 onChange={(e) => onSelectWeek(Number(e.target.value))}
-                className="w-full sm:w-auto max-w-full min-w-0 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-bold text-sm sm:text-base min-h-[44px]"
+                className="w-full sm:w-auto max-w-full min-w-0 px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-bold text-sm min-h-[40px]"
               >
                 {weeks.map((w) => (
                   <option key={w.weekNumber} value={w.weekNumber}>
@@ -230,15 +292,15 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
               </select>
             </div>
 
-            {/* Chỉ hiện với admin & banhoctap, và ẩn hoàn toàn trên màn hình điện thoại (< 768px) */}
+            {/* Chỉ hiện trên tablet (md) — desktop (lg+) đã có nút cố định trên Sub-Nav */}
             {canUsePresentation && (
               <button
                 type="button"
                 onClick={() => onTogglePresentation(true)}
-                className="hidden md:inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm min-h-[44px] transition-all"
+                className="hidden md:inline-flex lg:hidden items-center justify-center gap-2 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm min-h-[40px] transition-colors"
               >
                 <Presentation className="w-4 h-4" />
-                <span>Chế độ Trình chiếu Zoom</span>
+                <span>Trình chiếu Zoom</span>
                 <Maximize2 className="w-3.5 h-3.5 opacity-80" />
               </button>
             )}
@@ -284,6 +346,21 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
               <em>Cấu hình Giao diện &amp; Hiển thị</em> (Tab Quản Lý Lớp).
             </div>
           ) : null}
+
+          <LearningHonorBoard
+            week={currentWeek}
+            weekNumber={selectedWeek}
+            members={members}
+            learningHonors={learningHonors}
+            groupNames={uiSettings.groupNames}
+            cohortName={uiSettings.cohortName || 'Nhân Sinh'}
+            authLevel={authLevel}
+            lockedGroup={lockedGroup}
+            visibleGroupFilter={visibleGroupFilter}
+            presentationMode={isPresentationMode}
+            onOpenHonorManagement={onOpenHonorManagement}
+            onNotify={onNotify}
+          />
         </>
       )}
 
@@ -299,7 +376,7 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
         />
       )}
 
-      {/* Modal Chi Tiết Nhóm & Góc Trình Bày Vấn Đề Nhóm */}
+      {/* Modal Chi Tiết Nhóm — Hiển thị Gương mặt thân quen & Ghi chú trình bày */}
       <GroupDetailModal
         isOpen={Boolean(detailGroup)}
         group={detailGroup}
@@ -308,11 +385,24 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
         logs={logs}
         groupNames={uiSettings.groupNames}
         presentationNote={activeGroupNote}
+        showPrivateNotes={authLevel !== 'guest'}
+        showPresentationNoteSection={
+          authLevel !== 'guest' && authLevel !== 'banthechat'
+        }
         canEditPresentationNote={canViewIndividualDetails}
+        canEditAvatars={
+          authLevel === 'admin' ||
+          authLevel === 'banhoctap' ||
+          authLevel === 'group' ||
+          authLevel === 'group_officer'
+        }
+        lockedGroup={lockedGroup}
+        onUpdateMemberAvatar={onUpdateMemberAvatar}
         onSavePresentationNote={(weekNumber, groupId, note) => {
           onSaveGroupNote(weekNumber, groupId, note);
           onNotify('Đã lưu ghi chú trình bày cho nhóm!');
         }}
+        onNotify={onNotify}
         onClose={() => setDetailGroup(null)}
       />
     </div>

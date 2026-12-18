@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Copy } from 'lucide-react';
+import { Award, Copy } from 'lucide-react';
 import {
   DailyLog,
   getGroupDisplayName,
   GROUP_META,
   GROUPS,
   GroupId,
+  LearningHonorRecord,
   Member,
   WeekConfig,
 } from '../../types';
@@ -22,6 +23,7 @@ interface InsightsSupportProps {
   weeks: WeekConfig[];
   selectedWeek: number;
   groupNames: Record<GroupId, string>;
+  learningHonors?: LearningHonorRecord[];
   onSelectWeek: (weekNumber: number) => void;
   onNotify: (text: string, tone?: 'success' | 'info') => void;
 }
@@ -32,6 +34,7 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
   weeks,
   selectedWeek,
   groupNames,
+  learningHonors = [],
   onSelectWeek,
   onNotify,
 }) => {
@@ -71,6 +74,16 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
     });
   }, [insights.supportNeeded, groupFilter]);
 
+  const honorByMember = useMemo(() => {
+    const map = new Map<string, LearningHonorRecord>();
+    for (const h of learningHonors) {
+      if (h.weekNumber === selectedWeek) {
+        map.set(h.memberId, h);
+      }
+    }
+    return map;
+  }, [learningHonors, selectedWeek]);
+
   const handleCopyMcStories = async () => {
     if (filteredHighlights.length === 0) {
       onNotify('Chưa có tư liệu điểm sáng để sao chép.', 'info');
@@ -95,13 +108,13 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Header & Filters */}
-      <section className="bg-surface rounded-2xl border border-slate-200 p-5 sm:p-6">
+      <section className="bg-surface rounded-2xl border border-slate-200 p-4 sm:p-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
               Tư liệu MC &amp; Đồng hành học viên
             </p>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1 tracking-tight">
+            <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 mt-1 tracking-tight">
               Điểm Sáng &amp; Đồng Hành
             </h1>
             <p className="text-sm text-slate-500 mt-1">
@@ -205,9 +218,18 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
                           {getGroupDisplayName(member.group, groupNames)}
                         </span>
                       </div>
-                      <span className="text-xs font-medium text-slate-500 tabular-nums">
-                        {formatDateVN(log.date)}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-medium text-slate-500 tabular-nums">
+                          {formatDateVN(log.date)}
+                        </span>
+                        {honorByMember.get(member.id)?.nominationStatus ===
+                          'approved' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                            <Award className="w-3 h-3" strokeWidth={1.75} />
+                            <span>Vinh danh tuần</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <p className="text-sm sm:text-[15px] text-slate-800 leading-relaxed">

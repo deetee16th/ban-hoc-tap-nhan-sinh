@@ -6,6 +6,7 @@ import {
   Member,
 } from '../../types';
 import { isLogEveningPerfect } from '../../utils/analytics';
+import { MemberFunAvatar } from '../common/MemberFunAvatar';
 
 interface EveningGradingCardProps {
   member: Member;
@@ -63,7 +64,7 @@ function getMorningSummaryBadge(log: DailyLog): {
   };
 }
 
-export const EveningGradingCard: React.FC<EveningGradingCardProps> = ({
+export const EveningGradingCard: React.FC<EveningGradingCardProps> = React.memo(({
   member,
   log,
   date,
@@ -121,14 +122,25 @@ export const EveningGradingCard: React.FC<EveningGradingCardProps> = ({
       {/* Card Header + Morning Reminder Badge */}
       <div className="flex flex-wrap items-start sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/80">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 font-bold text-sm flex items-center justify-center shrink-0 tabular-nums">
-            {member.stt}
-          </span>
+          <MemberFunAvatar
+            memberId={member.id}
+            fullName={member.fullName}
+            avatarUrl={member.avatarUrl}
+            sizeClass="w-10 h-10"
+            ringClass={
+              eveningPerfect
+                ? 'ring-2 ring-emerald-400'
+                : 'ring-2 ring-slate-200'
+            }
+          />
           <div className="min-w-0">
-            <h3 className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
+            <h3 className="text-base font-extrabold text-slate-900 truncate">
+              <span className="text-slate-400 font-semibold mr-1 tabular-nums">
+                #{member.stt}
+              </span>
               {member.fullName}
             </h3>
-            <p className="text-xs sm:text-sm font-medium text-slate-500">
+            <p className="text-xs font-medium text-slate-500">
               {member.role}
             </p>
           </div>
@@ -179,7 +191,7 @@ export const EveningGradingCard: React.FC<EveningGradingCardProps> = ({
                   key={hwOption}
                   type="button"
                   onClick={() => handleHomeworkSelect(hwOption)}
-                  className={`min-h-[42px] px-3.5 py-2 rounded-xl text-sm font-bold border transition-all ${
+                  className={`min-h-[40px] px-3.5 py-2 rounded-xl text-sm font-bold border transition-colors ${
                     active
                       ? HOMEWORK_ACTIVE_STYLE[hwOption]
                       : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
@@ -230,4 +242,4 @@ export const EveningGradingCard: React.FC<EveningGradingCardProps> = ({
       </div>
     </article>
   );
-};
+});

@@ -4,14 +4,15 @@
 
 @layer base {
   html {
-    font-size: 100%;
+    /* Chế độ chữ gọn mặc định (A): ~14.4px sắc nét, cân đối cho font Be Vietnam Pro */
+    font-size: 90%;
     -webkit-text-size-adjust: 100%;
-    scroll-behavior: smooth;
+    scrollbar-gutter: stable;
   }
 
-  /* Nút A+ dành cho cô chú lớn tuổi: phóng to toàn bộ giao diện theo rem */
+  /* Nút A+ dành cho cô chú lớn tuổi hoặc trình chiếu: ~17px thoáng rõ */
   html.text-large {
-    font-size: 112.5%;
+    font-size: 106.25%;
   }
 
   html.dark {
@@ -22,7 +23,7 @@
     background-color: rgb(var(--c-canvas));
     color: rgb(var(--c-slate-900));
     font-family: 'Be Vietnam Pro', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-    line-height: 1.55;
+    line-height: 1.5;
     overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -34,30 +35,14 @@
     color: rgb(var(--c-emerald-900));
   }
 
-  /* Tactile micro-interactions */
-  button,
-  a,
-  input,
-  select,
-  textarea,
-  label {
-    transition-property: color, background-color, border-color, box-shadow, opacity, scale;
-    transition-duration: 200ms;
-    transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
-  }
-
-  button:not(:disabled):active {
-    scale: 0.98;
-  }
-
   button:disabled {
     cursor: not-allowed;
   }
 
-  /* Mọi nút bấm trên mobile cao tối thiểu 42px để dễ chạm */
+  /* Mọi nút bấm trên mobile cao tối thiểu 40px để dễ chạm */
   @media (max-width: 767px) {
     button:not([role='switch']):not(.tap-compact) {
-      min-height: 42px;
+      min-height: 40px;
     }
   }
 
@@ -108,11 +93,9 @@
 @keyframes fadeIn {
   from {
     opacity: 0;
-    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -127,8 +110,9 @@
   }
 }
 
+/* Chỉ chuyển opacity (không giữ transform) để không tạo stacking context chèn lên modal fixed */
 .animate-fade-in {
-  animation: fadeIn 0.24s ease-out both;
+  animation: fadeIn 0.18s ease-out;
 }
 
 .animate-toast-in {

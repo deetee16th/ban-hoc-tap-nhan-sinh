@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCheck, Lock, Moon, Sun } from 'lucide-react';
+import { CheckCheck, Lock, Moon, Sparkles, Sun } from 'lucide-react';
 import {
   CheckInSessionMode,
   DailyLog,
@@ -252,13 +252,13 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
   return (
     <div className="space-y-5 animate-fade-in">
       {/* Header & Quick Filters */}
-      <section className="bg-surface rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5">
+      <section className="bg-surface rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
               Chấm điểm 1 chạm theo buổi
             </p>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1 tracking-tight">
+            <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 mt-1 tracking-tight">
               Sổ Theo Dõi Ngày
             </h1>
             <p className="text-sm text-slate-500 mt-1">
@@ -312,7 +312,7 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
                       key={d}
                       type="button"
                       onClick={() => setSelectedDate(d)}
-                      className={`min-h-[44px] px-3.5 py-2 rounded-xl text-sm font-bold border tabular-nums transition-all ${
+                      className={`min-h-[40px] px-3.5 py-2 rounded-xl text-sm font-bold border tabular-nums transition-colors ${
                         active
                           ? 'bg-emerald-600 text-white border-emerald-600'
                           : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
@@ -377,7 +377,7 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
                     key={groupId}
                     type="button"
                     onClick={() => setSelectedGroup(groupId)}
-                    className={`min-h-[54px] px-3.5 py-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                    className={`min-h-[52px] px-3.5 py-2.5 rounded-xl border text-left transition-colors flex items-center justify-between gap-2 ${
                       active
                         ? 'bg-emerald-600 text-white border-emerald-600'
                         : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
@@ -418,7 +418,7 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
           <button
             type="button"
             onClick={() => setSessionMode('morning')}
-            className={`min-h-[64px] p-4 rounded-2xl border text-left transition-all flex items-center gap-3.5 ${
+            className={`min-h-[60px] p-3.5 sm:p-4 rounded-2xl border text-left transition-colors flex items-center gap-3.5 ${
               sessionMode === 'morning'
                 ? 'bg-amber-50/70 border-amber-400'
                 : 'bg-surface hover:bg-slate-50 border-slate-200 text-slate-600'
@@ -446,7 +446,7 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
           <button
             type="button"
             onClick={() => setSessionMode('evening')}
-            className={`min-h-[64px] p-4 rounded-2xl border text-left transition-all flex items-center gap-3.5 ${
+            className={`min-h-[60px] p-3.5 sm:p-4 rounded-2xl border text-left transition-colors flex items-center gap-3.5 ${
               sessionMode === 'evening'
                 ? 'bg-sky-50/70 border-sky-400'
                 : 'bg-surface hover:bg-slate-50 border-slate-200 text-slate-600'
@@ -511,7 +511,7 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
                     : handleMarkGroupEveningPerfect
                 }
                 disabled={eligibleGroupMembers.length === 0}
-                className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl disabled:opacity-50 text-white font-bold text-sm transition-all ${
+                className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl disabled:opacity-50 text-white font-bold text-sm transition-colors ${
                   sessionMode === 'morning'
                     ? 'bg-emerald-600 hover:bg-emerald-700'
                     : 'bg-sky-600 hover:bg-sky-700'
@@ -556,6 +556,16 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
+
+            {progressPercent === 100 && activeGroupStat.total > 0 && (
+              <div className="mt-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 flex items-center gap-2 text-xs font-bold text-emerald-800">
+                <Sparkles className="w-4 h-4 text-amber-500 shrink-0" strokeWidth={1.85} />
+                <span>
+                  Tuyệt vời! Đã hoàn tất ghi nhận 100% thành viên {activeGroupName} cho ca{' '}
+                  {sessionMode === 'morning' ? 'buổi sáng' : 'buổi tối'} hôm nay.
+                </span>
+              </div>
+            )}
           </div>
         </section>
       )}

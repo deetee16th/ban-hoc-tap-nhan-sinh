@@ -13,6 +13,13 @@ interface GroupSummaryGridProps {
   onSelectGroup: (group: GroupId) => void;
 }
 
+const GROUP_TOP_ACCENT: Record<GroupId, string> = {
+  G1: 'border-t-[3px] border-t-emerald-500',
+  G2: 'border-t-[3px] border-t-teal-500',
+  G3: 'border-t-[3px] border-t-sky-500',
+  G4: 'border-t-[3px] border-t-amber-500',
+};
+
 export const GroupSummaryGrid: React.FC<GroupSummaryGridProps> = ({
   summaries,
   groupNames,
@@ -23,11 +30,11 @@ export const GroupSummaryGrid: React.FC<GroupSummaryGridProps> = ({
   onSelectGroup,
 }) => {
   return (
-    <section className="bg-surface rounded-2xl border border-slate-200 p-5 sm:p-6">
-      <div className="mb-5">
+    <section className="bg-surface rounded-2xl border border-slate-200 shadow-soft p-4 sm:p-5">
+      <div className="mb-4">
         <h2
           className={`font-extrabold text-slate-900 tracking-tight ${
-            presentationMode ? 'text-2xl sm:text-3xl' : 'text-xl'
+            presentationMode ? 'text-2xl sm:text-3xl' : 'text-base sm:text-lg'
           }`}
         >
           {restrictedSingleGroup
@@ -56,9 +63,9 @@ export const GroupSummaryGrid: React.FC<GroupSummaryGridProps> = ({
               key={item.group}
               type="button"
               onClick={() => onSelectGroup(item.group)}
-              className={`text-left rounded-xl border p-4 sm:p-5 space-y-4 transition-all flex flex-col justify-between ${
+              className={`text-left rounded-xl border ${GROUP_TOP_ACCENT[item.group]} p-4 space-y-3.5 transition-colors flex flex-col justify-between ${
                 clickable
-                  ? 'border-slate-200 bg-slate-50/70 hover:bg-surface hover:border-emerald-600 cursor-pointer'
+                  ? 'border-slate-200 bg-slate-50/70 hover:bg-surface hover:border-emerald-500 cursor-pointer'
                   : 'border-slate-200 bg-slate-50/50 cursor-default'
               }`}
             >
@@ -77,45 +84,69 @@ export const GroupSummaryGrid: React.FC<GroupSummaryGridProps> = ({
                   </span>
                 </div>
 
-                {/* 3 Practical Metrics */}
+                {/* 3 Practical Metrics with subtle vitality bars */}
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 text-sm sm:text-[15px]">
-                    <span className="text-slate-600 font-medium">Đúng giờ</span>
-                    <span
-                      className={`font-extrabold text-slate-900 tabular-nums ${
-                        presentationMode ? 'text-lg' : 'text-base'
-                      }`}
-                    >
-                      {showPercentage
-                        ? `${item.onTimeMemberRate}%`
-                        : `${item.onTimeMemberCount}/${item.memberCount}`}
-                    </span>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-sm">
+                      <span className="text-slate-600 font-medium">Đúng giờ</span>
+                      <span
+                        className={`font-extrabold text-slate-900 tabular-nums ${
+                          presentationMode ? 'text-lg' : 'text-sm sm:text-base'
+                        }`}
+                      >
+                        {showPercentage
+                          ? `${item.onTimeMemberRate}%`
+                          : `${item.onTimeMemberCount}/${item.memberCount}`}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-slate-200/80 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-emerald-500"
+                        style={{ width: `${item.onTimeMemberRate}%` }}
+                      />
+                    </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 text-sm sm:text-[15px]">
-                    <span className="text-slate-600 font-medium">Mở cam</span>
-                    <span
-                      className={`font-extrabold text-slate-900 tabular-nums ${
-                        presentationMode ? 'text-lg' : 'text-base'
-                      }`}
-                    >
-                      {showPercentage
-                        ? `${item.cameraOnMemberRate}%`
-                        : `${item.cameraOnMemberCount}/${item.memberCount}`}
-                    </span>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-sm">
+                      <span className="text-slate-600 font-medium">Mở cam</span>
+                      <span
+                        className={`font-extrabold text-slate-900 tabular-nums ${
+                          presentationMode ? 'text-lg' : 'text-sm sm:text-base'
+                        }`}
+                      >
+                        {showPercentage
+                          ? `${item.cameraOnMemberRate}%`
+                          : `${item.cameraOnMemberCount}/${item.memberCount}`}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-slate-200/80 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-sky-500"
+                        style={{ width: `${item.cameraOnMemberRate}%` }}
+                      />
+                    </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 text-sm sm:text-[15px]">
-                    <span className="text-slate-600 font-medium">Nộp bài</span>
-                    <span
-                      className={`font-extrabold text-slate-900 tabular-nums ${
-                        presentationMode ? 'text-lg' : 'text-base'
-                      }`}
-                    >
-                      {showPercentage
-                        ? `${item.homeworkOnTimeMemberRate}%`
-                        : `${item.homeworkOnTimeMemberCount}/${item.memberCount}`}
-                    </span>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-sm">
+                      <span className="text-slate-600 font-medium">Nộp bài</span>
+                      <span
+                        className={`font-extrabold text-slate-900 tabular-nums ${
+                          presentationMode ? 'text-lg' : 'text-sm sm:text-base'
+                        }`}
+                      >
+                        {showPercentage
+                          ? `${item.homeworkOnTimeMemberRate}%`
+                          : `${item.homeworkOnTimeMemberCount}/${item.memberCount}`}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-slate-200/80 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-amber-500"
+                        style={{ width: `${item.homeworkOnTimeMemberRate}%` }}
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -123,7 +154,7 @@ export const GroupSummaryGrid: React.FC<GroupSummaryGridProps> = ({
               {/* Footer hint */}
               {clickable && (
                 <div className="w-full pt-3 border-t border-slate-200 flex items-center justify-between gap-1 text-xs font-semibold text-emerald-700">
-                  <span>Xem chi tiết tuần &amp; ghi chú trình bày</span>
+                  <span>Xem Gương mặt thân quen &amp; chi tiết tuần</span>
                   <ChevronRight className="w-4 h-4 shrink-0" />
                 </div>
               )}

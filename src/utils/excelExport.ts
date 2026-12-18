@@ -4,6 +4,7 @@ import {
   getGroupDisplayName,
   GROUPS,
   GroupId,
+  LearningHonorRecord,
   Member,
   WeekConfig,
 } from '../types';
@@ -27,6 +28,7 @@ export interface WeeklySummaryExportRow {
   'Tắt cam': number;
   'Nộp bài đúng hạn': number;
   'Tổng lượt lưu ý': number;
+  'Vinh danh tuần': string;
   'Ghi chú': string;
 }
 
@@ -54,8 +56,15 @@ export function buildWeeklySummaryRows(
   week: WeekConfig,
   members: Member[],
   logs: DailyLog[],
-  groupNames?: Record<GroupId, string>
+  groupNames?: Record<GroupId, string>,
+  learningHonors: LearningHonorRecord[] = []
 ): WeeklySummaryExportRow[] {
+  const honorByMember = new Map<string, LearningHonorRecord>();
+  for (const h of learningHonors) {
+    if (h.weekNumber === week.weekNumber) {
+      honorByMember.set(h.memberId, h);
+    }
+  }
   const dateSet = new Set(week.studyDates);
   const weekLogs = logs.filter((l) => dateSet.has(l.date));
   const logsByMember = new Map<string, DailyLog[]>();
@@ -116,6 +125,14 @@ export function buildWeeklySummaryRows(
       }
     }
 
+    const honor = honorByMember.get(member.id);
+    const honorLabel =
+      honor?.nominationStatus === 'approved'
+        ? 'Được duyệt vinh danh'
+        : honor?.nominationStatus === 'pending'
+          ? 'Nhóm đề xuất'
+          : '';
+
     return {
       STT: member.stt,
       Nhóm: getGroupDisplayName(member.group, groupNames),
@@ -127,6 +144,7 @@ export function buildWeeklySummaryRows(
       'Tắt cam': cameraOff,
       'Nộp bài đúng hạn': homeworkOnTime,
       'Tổng lượt lưu ý': totalIssues,
+      'Vinh danh tuần': honorLabel,
       'Ghi chú': notes.join(' | '),
     };
   });
@@ -189,12 +207,19 @@ export function buildWeekWorkbook(
   week: WeekConfig,
   members: Member[],
   logs: DailyLog[],
-  groupNames?: Record<GroupId, string>
+  groupNames?: Record<GroupId, string>,
+  learningHonors: LearningHonorRecord[] = []
 ): XLSX.WorkBook {
   const workbook = XLSX.utils.book_new();
 
   // Sheet 1: Tong_hop_tuan
-  const summaryRows = buildWeeklySummaryRows(week, members, logs, groupNames);
+  const summaryRows = buildWeeklySummaryRows(
+    week,
+    members,
+    logs,
+    groupNames,
+    learningHonors
+  );
   const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
   summarySheet['!cols'] = [
     { wch: 6 },
@@ -207,6 +232,7 @@ export function buildWeekWorkbook(
     { wch: 10 },
     { wch: 16 },
     { wch: 15 },
+    { wch: 20 },
     { wch: 44 },
   ];
   XLSX.utils.book_append_sheet(workbook, summarySheet, 'Tong_hop_tuan');
@@ -254,12 +280,25 @@ export function exportWeekToExcel(
   week: WeekConfig,
   members: Member[],
   logs: DailyLog[],
-  groupNames?: Record<GroupId, string>
+  groupNames?: Record<GroupId, string>,
+  learningHonors: LearningHonorRecord[] = []
 ): number {
-  const workbook = buildWeekWorkbook(week, members, logs, groupNames);
+  const workbook = buildWeekWorkbook(
+    week,
+    members,
+    logs,
+    groupNames,
+    learningHonors
+  );
   const filename = `lop-nhan-sinh-tuan-${week.weekNumber}.xlsx`;
   XLSX.writeFile(workbook, filename);
-  return buildWeeklySummaryRows(week, members, logs, groupNames).length;
+  return buildWeeklySummaryRows(
+    week,
+    members,
+    logs,
+    groupNames,
+    learningHonors
+  ).length;
 }
 
 function sanitizeTsvCell(value: string | number): string {
@@ -273,9 +312,16 @@ export function buildWeekSummaryTsv(
   week: WeekConfig,
   members: Member[],
   logs: DailyLog[],
-  groupNames?: Record<GroupId, string>
+  groupNames?: Record<GroupId, string>,
+  learningHonors: LearningHonorRecord[] = []
 ): string {
-  const rows = buildWeeklySummaryRows(week, members, logs, groupNames);
+  const rows = buildWeeklySummaryRows(
+    week,
+    members,
+    logs,
+    groupNames,
+    learningHonors
+  );
   const headers: Array<keyof WeeklySummaryExportRow> = [
     'STT',
     'Nhóm',
@@ -287,6 +333,7 @@ export function buildWeekSummaryTsv(
     'Tắt cam',
     'Nộp bài đúng hạn',
     'Tổng lượt lưu ý',
+    'Vinh danh tuần',
     'Ghi chú',
   ];
 
@@ -304,9 +351,16 @@ export async function copyWeekSummaryForGoogleSheets(
   week: WeekConfig,
   members: Member[],
   logs: DailyLog[],
-  groupNames?: Record<GroupId, string>
+  groupNames?: Record<GroupId, string>,
+  learningHonors: LearningHonorRecord[] = []
 ): Promise<boolean> {
-  const tsv = buildWeekSummaryTsv(week, members, logs, groupNames);
+  const tsv = buildWeekSummaryTsv(
+    week,
+    members,
+    logs,
+    groupNames,
+    learningHonors
+  );
 
   try {
     if (navigator.clipboard && window.isSecureContext) {

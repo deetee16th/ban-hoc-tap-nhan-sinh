@@ -4,16 +4,25 @@ import { LoginModal } from './components/auth/LoginModal';
 import { DailyCheckIn } from './components/checkin/DailyCheckIn';
 import { WeeklyDashboard } from './components/dashboard/WeeklyDashboard';
 import { InsightsSupport } from './components/insights/InsightsSupport';
-import { DisplayControls } from './components/layout/DisplayControls';
-import { MobileBottomNav, MobileHeader } from './components/layout/MobileNav';
-import { Sidebar } from './components/layout/Sidebar';
 import { Toast, ToastMessage } from './components/layout/Toast';
+import { UnifiedAppShell } from './components/layout/UnifiedAppShell';
+import { MemberJourneyModal } from './components/physical/MemberJourneyModal';
+import { PhysicalTrainingModule } from './components/physical/PhysicalTrainingModule';
+import { PtPresentationMode } from './components/physical/PtPresentationMode';
 import { dataService } from './services/dataService';
 import {
+  AccountRole,
+  AppModule,
   DailyLog,
   GroupId,
   GroupPresentationNoteMap,
+  LearningHonorRecord,
   Member,
+  normalizeAccountRole,
+  PtNominationStatus,
+  PtSubTabId,
+  PtWeek,
+  PtWeeklyRecord,
   TabId,
   UiSettings,
   UserAccount,
@@ -21,19 +30,15 @@ import {
 } from './types';
 import { computeWeeklyDashboard } from './utils/analytics';
 import {
+  canAccessPtManageTab,
+  canManagePtSettings,
   canUsePresentationMode,
+  canUsePtPresentation,
   canViewIndividualDetails,
   getAllowedTabs,
   getAuthLevel,
   getLockedGroup,
 } from './utils/auth';
-
-const TAB_TITLES: Record<TabId, string> = {
-  dashboard: 'Báo Cáo Tuần',
-  checkin: 'Sổ Theo Dõi Ngày',
-  insights: 'Điểm Sáng & Đồng Hành',
-  admin: 'Quản Lý Lớp',
-};
 
 export function App() {
   const initialData = useMemo(() => dataService.loadAll(), []);
@@ -48,18 +53,49 @@ export function App() {
   const [groupNotes, setGroupNotes] = useState<GroupPresentationNoteMap>(
     initialData.groupNotes
   );
+  const [ptWeeks, setPtWeeks] = useState<PtWeek[]>(initialData.ptWeeks);
+  const [ptRecords, setPtRecords] = useState<PtWeeklyRecord[]>(
+    initialData.ptRecords
+  );
+  const [learningHonors, setLearningHonors] = useState<LearningHonorRecord[]>(
+    initialData.learningHonors
+  );
 
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(() =>
     dataService.getLoggedInAccount()
   );
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
 
+  // Điều hướng 2 phân hệ & các tab con
+  const [activeModule, setActiveModule] = useState<AppModule>(() => {
+    try {
+      const saved = window.localStorage.getItem('nslt_active_module');
+      return saved === 'physical' ? 'physical' : 'learning';
+    } catch {
+      return 'learning';
+    }
+  });
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
+  const [ptSubTab, setPtSubTab] = useState<PtSubTabId>('tracker');
+
+  // Tuần đang chọn của từng phân hệ
   const [selectedWeek, setSelectedWeek] = useState<number>(() => {
     const latest = initialData.weeks[initialData.weeks.length - 1];
     return latest ? latest.weekNumber : 1;
   });
-  const [isPresentationMode, setIsPresentationMode] = useState(false);
+  const [selectedPtWeekId, setSelectedPtWeekId] = useState<string>(() => {
+    const sorted = [...initialData.ptWeeks].sort(
+      (a, b) => a.weekNumber - b.weekNumber
+    );
+    return sorted[sorted.length - 1]?.id ?? '';
+  });
+
+  // Trình chiếu Zoom cho Học Tập & Thể Chất
+  const [isLearningPresentation, setIsLearningPresentation] = useState(false);
+  const [isPtPresentation, setIsPtPresentation] = useState(false);
+  const [presentationJourneyMember, setPresentationJourneyMember] =
+    useState<Member | null>(null);
+  const [isGameshowOpen, setIsGameshowOpen] = useState(false);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -85,13 +121,28 @@ export function App() {
     };
   }, []);
 
+  const handleSelectModule = useCallback((mod: AppModule) => {
+    setActiveModule(mod);
+    setIsLearningPresentation(false);
+    setIsPtPresentation(false);
+    try {
+      window.localStorage.setItem('nslt_active_module', mod);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const forceLogoutDueToPasswordChange = useCallback(() => {
     const activeSession = dataService.getAuthSession();
     if (!activeSession) return;
     dataService.setAuthSession(null);
     setCurrentUser(null);
-    setIsPresentationMode(false);
+    setIsLearningPresentation(false);
+    setIsPtPresentation(false);
     setActiveTab('dashboard');
+    setPtSubTab('tracker');
+    setUiSettings((prev) => ({ ...prev, gameshowUrl: '' }));
     notify(
       'Mật khẩu tài khoản vừa được thay đổi. Vui lòng đăng nhập lại.',
       'info'
@@ -120,11 +171,26 @@ export function App() {
       setAccounts(dataset.accounts);
       setUiSettings(dataset.uiSettings);
       setGroupNotes(dataset.groupNotes);
+      setPtWeeks(dataset.ptWeeks);
+      setPtRecords(dataset.ptRecords);
+      setLearningHonors(dataset.learningHonors);
+
       if (dataset.weeks.length > 0) {
         setSelectedWeek((prev) => {
           const exists = dataset.weeks.some((w) => w.weekNumber === prev);
           if (exists) return prev;
           return dataset.weeks[dataset.weeks.length - 1].weekNumber;
+        });
+      }
+
+      if (dataset.ptWeeks.length > 0) {
+        setSelectedPtWeekId((prev) => {
+          const exists = dataset.ptWeeks.some((w) => w.id === prev);
+          if (exists) return prev;
+          const sorted = [...dataset.ptWeeks].sort(
+            (a, b) => a.weekNumber - b.weekNumber
+          );
+          return sorted[sorted.length - 1].id;
         });
       }
 
@@ -207,12 +273,12 @@ export function App() {
     };
   }, [applyDataset, checkSessionValidity, forceLogoutDueToPasswordChange]);
 
-  // Đồng bộ tiêu đề tab trình duyệt theo tên ứng dụng Admin cấu hình
+  // Đồng bộ tiêu đề tab trình duyệt
   useEffect(() => {
-    document.title = uiSettings.appSubtitle
-      ? `${uiSettings.appName} — ${uiSettings.appSubtitle}`
-      : uiSettings.appName;
-  }, [uiSettings.appName, uiSettings.appSubtitle]);
+    const moduleLabel =
+      activeModule === 'physical' ? 'Ban Thể Chất' : 'Ban Học Tập';
+    document.title = `${uiSettings.appName} — ${moduleLabel}`;
+  }, [uiSettings.appName, activeModule]);
 
   const currentAccount = useMemo(() => {
     if (!currentUser) return null;
@@ -236,8 +302,12 @@ export function App() {
     () => getLockedGroup(currentAccount),
     [currentAccount]
   );
-  const canUsePresentation = useMemo(
+  const canUseLearningPresentation = useMemo(
     () => canUsePresentationMode(authLevel),
+    [authLevel]
+  );
+  const canUsePhysicalPresentation = useMemo(
+    () => canUsePtPresentation(authLevel),
     [authLevel]
   );
   const canViewIndividuals = useMemo(
@@ -245,32 +315,49 @@ export function App() {
     [authLevel]
   );
 
-  // Tự động đưa về Báo Cáo Tuần nếu tab hiện tại không nằm trong quyền truy cập
+  // Bảo vệ quyền truy cập sub-tab của cả 2 phân hệ
   useEffect(() => {
     if (!allowedTabs.includes(activeTab)) {
       setActiveTab('dashboard');
     }
   }, [allowedTabs, activeTab]);
 
-  // Tự động thoát chế độ trình chiếu nếu không còn quyền admin/banhoctap
   useEffect(() => {
-    if (!canUsePresentation && isPresentationMode) {
-      setIsPresentationMode(false);
+    if (ptSubTab === 'members' && !canAccessPtManageTab(authLevel)) {
+      setPtSubTab('tracker');
+    } else if (ptSubTab === 'settings' && !canManagePtSettings(authLevel)) {
+      setPtSubTab('tracker');
     }
-  }, [canUsePresentation, isPresentationMode]);
+  }, [ptSubTab, authLevel]);
+
+  // Bảo vệ chế độ trình chiếu
+  useEffect(() => {
+    if (!canUseLearningPresentation && isLearningPresentation) {
+      setIsLearningPresentation(false);
+    }
+    if (!canUsePhysicalPresentation && isPtPresentation) {
+      setIsPtPresentation(false);
+    }
+  }, [
+    canUseLearningPresentation,
+    isLearningPresentation,
+    canUsePhysicalPresentation,
+    isPtPresentation,
+  ]);
 
   // Thoát chế độ trình chiếu Zoom bằng phím Escape
   useEffect(() => {
-    if (!isPresentationMode) return;
+    if (!isLearningPresentation && !isPtPresentation) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setIsPresentationMode(false);
+        setIsLearningPresentation(false);
+        setIsPtPresentation(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPresentationMode]);
+  }, [isLearningPresentation, isPtPresentation]);
 
   const currentWeek = useMemo(
     () => weeks.find((w) => w.weekNumber === selectedWeek) ?? weeks[0],
@@ -307,31 +394,71 @@ export function App() {
     setAccounts(dataService.getAccounts());
     setCurrentUser(account);
     setIsLoginModalOpen(false);
+    const normalizedRole = normalizeAccountRole(account.role, account.username);
+    if (normalizedRole === 'banthechat') {
+      handleSelectModule('physical');
+    } else if (normalizedRole === 'banhoctap') {
+      handleSelectModule('learning');
+    }
+    if (dataService.isRemoteEnabled()) {
+      void dataService.syncFromRemote().then((remoteDataset) => {
+        if (remoteDataset) {
+          applyDataset(remoteDataset);
+        }
+      });
+    }
     notify(`Xin chào ${account.displayName} (@${account.username})!`, 'success');
   };
 
   const handleLogout = () => {
     dataService.setAuthSession(null);
     setCurrentUser(null);
-    setIsPresentationMode(false);
+    setIsLearningPresentation(false);
+    setIsPtPresentation(false);
     setActiveTab('dashboard');
-    notify('Đã đăng xuất về chế độ Học viên (Chế độ xem).', 'info');
+    setPtSubTab('tracker');
+    setUiSettings((prev) => ({ ...prev, gameshowUrl: '' }));
+    notify('Đã đăng xuất về chế độ xem công khai.', 'info');
   };
 
-  const handleSelectTab = (tab: TabId) => {
+  const handleSelectLearningTab = (tab: TabId) => {
     if (!allowedTabs.includes(tab)) {
       setActiveTab('dashboard');
       return;
     }
     setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  const handleOpenPresentation = () => {
-    if (!canUsePresentation) return;
+  const handleSelectPtSubTab = (tab: PtSubTabId) => {
+    setPtSubTab(tab);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const handleOpenLearningPresentation = () => {
+    if (!canUseLearningPresentation) return;
+    setActiveModule('learning');
     setActiveTab('dashboard');
-    setIsPresentationMode(true);
+    setIsLearningPresentation(true);
   };
 
+  const handleOpenPtPresentation = () => {
+    if (!canUsePhysicalPresentation) return;
+    setActiveModule('physical');
+    setPtSubTab('tracker');
+    setIsPtPresentation(true);
+  };
+
+  const handleClickGameshow = () => {
+    const url = uiSettings.gameshowUrl?.trim();
+    if (url) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } else {
+      setIsGameshowOpen(true);
+    }
+  };
+
+  // Ban Học Tập handlers
   const handleUpsertLog = (nextLog: DailyLog) => {
     const updatedLogs = dataService.upsertLog(nextLog);
     setLogs(updatedLogs);
@@ -345,12 +472,15 @@ export function App() {
   const handleSaveMember = (member: Member) => {
     const updatedMembers = dataService.saveMember(member);
     setMembers(updatedMembers);
+    setPtRecords(dataService.getPtRecords());
   };
 
   const handleDeleteMember = (memberId: string) => {
     const updated = dataService.deleteMember(memberId);
     setMembers(updated.members);
     setLogs(updated.logs);
+    setPtRecords(updated.ptRecords);
+    setLearningHonors(updated.learningHonors);
   };
 
   const handleSaveWeek = (week: WeekConfig) => {
@@ -400,7 +530,141 @@ export function App() {
     setGroupNotes(updated);
   };
 
-  if (isPresentationMode && canUsePresentation) {
+  const handleUpsertLearningHonor = async (input: {
+    weekNumber: number;
+    memberId: string;
+    nominationStatus: PtNominationStatus;
+    reason?: string;
+  }) => {
+    const next = await dataService.upsertLearningHonor(input, authLevel);
+    setLearningHonors(next);
+  };
+
+  // Ban Thể Chất handlers
+  const handleCreatePtWeek = async (input: {
+    weekNumber: number;
+    title: string;
+    startDate: string;
+    endDate: string;
+  }): Promise<PtWeek> => {
+    const res = await dataService.createPtWeek(input);
+    setPtWeeks(res.ptWeeks);
+    setPtRecords(res.ptRecords);
+    return res.createdWeek;
+  };
+
+  const handleUpdatePtWeek = async (week: PtWeek) => {
+    const nextWeeks = await dataService.updatePtWeek(week);
+    setPtWeeks(nextWeeks);
+  };
+
+  const handleDeletePtWeek = async (weekId: string) => {
+    const res = await dataService.deletePtWeek(weekId);
+    setPtWeeks(res.ptWeeks);
+    setPtRecords(res.ptRecords);
+  };
+
+  const handleSyncMembersToPtWeek = async (weekId: string): Promise<number> => {
+    const res = await dataService.syncActiveMembersToPtWeek(weekId);
+    setPtRecords(res.ptRecords);
+    return res.addedCount;
+  };
+
+  const handleSavePtRecord = async (record: PtWeeklyRecord) => {
+    const next = await dataService.upsertPtWeeklyRecord(record, authLevel);
+    setPtRecords(next);
+  };
+
+  const handleDeletePtRecord = async (weekId: string, memberId: string) => {
+    const next = await dataService.deletePtWeeklyRecord(weekId, memberId);
+    setPtRecords(next);
+  };
+
+  const handleSavePtSystemSettings = async (input: {
+    cohortName: string;
+    gameshowUrl: string;
+  }) => {
+    const next = await dataService.savePtSystemSettings(input);
+    setUiSettings(next);
+  };
+
+  const handleCreateAccount = async (input: {
+    username: string;
+    password: string;
+    displayName: string;
+    role: AccountRole;
+    assignedGroup: GroupId | null;
+  }) => {
+    const next = await dataService.createAccount(input);
+    setAccounts(next);
+  };
+
+  const handleDeleteAccount = async (accountId: string) => {
+    const next = await dataService.deleteAccount(accountId);
+    setAccounts(next);
+  };
+
+  const pendingLearningHonorCount = useMemo(
+    () =>
+      learningHonors.filter(
+        (h) => h.weekNumber === selectedWeek && h.nominationStatus === 'pending'
+      ).length,
+    [learningHonors, selectedWeek]
+  );
+
+  const pendingPtHonorCount = useMemo(() => {
+    const activeWeekId =
+      selectedPtWeekId ||
+      (ptWeeks.length > 0
+        ? [...ptWeeks].sort((a, b) => a.weekNumber - b.weekNumber)[
+            ptWeeks.length - 1
+          ].id
+        : '');
+    if (!activeWeekId) return 0;
+    return ptRecords.filter(
+      (r) => r.weekId === activeWeekId && r.nominationStatus === 'pending'
+    ).length;
+  }, [ptRecords, ptWeeks, selectedPtWeekId]);
+
+  const handleUpdateMemberAvatar = (member: Member, nextAvatarUrl: string) => {
+    handleSaveMember({
+      ...member,
+      avatarUrl: nextAvatarUrl,
+    });
+  };
+
+  const handleToggleLearningPrevHonors = () => {
+    if (authLevel !== 'admin' && authLevel !== 'banhoctap') return;
+    const nextValue = !uiSettings.showLearningPrevHonors;
+    handleSaveUiSettings({
+      ...uiSettings,
+      showLearningPrevHonors: nextValue,
+    });
+    notify(
+      nextValue
+        ? 'Đã bật hiển thị Banner Vinh Danh Tuần Trước (Ban Học Tập) cho cả lớp.'
+        : 'Đã ẩn Banner Vinh Danh Tuần Trước (Ban Học Tập) khỏi cả lớp.',
+      nextValue ? 'success' : 'info'
+    );
+  };
+
+  const handleTogglePhysicalPrevHonors = () => {
+    if (authLevel !== 'admin' && authLevel !== 'banthechat') return;
+    const nextValue = !uiSettings.showPhysicalPrevHonors;
+    handleSaveUiSettings({
+      ...uiSettings,
+      showPhysicalPrevHonors: nextValue,
+    });
+    notify(
+      nextValue
+        ? 'Đã bật hiển thị Banner Vinh Danh Tuần Trước (Ban Thể Chất) cho cả lớp.'
+        : 'Đã ẩn Banner Vinh Danh Tuần Trước (Ban Thể Chất) khỏi cả lớp.',
+      nextValue ? 'success' : 'info'
+    );
+  };
+
+  // Fullscreen Presentation Mode — Ban Học Tập
+  if (isLearningPresentation && canUseLearningPresentation) {
     return (
       <div className="min-h-screen bg-canvas text-slate-900">
         <WeeklyDashboard
@@ -411,14 +675,17 @@ export function App() {
           onSelectWeek={setSelectedWeek}
           uiSettings={uiSettings}
           groupNotes={groupNotes}
+          learningHonors={learningHonors}
+          authLevel={authLevel}
           onSaveGroupNote={handleSaveGroupNote}
-          canUsePresentation={canUsePresentation}
+          onUpdateMemberAvatar={handleUpdateMemberAvatar}
+          canUsePresentation={canUseLearningPresentation}
           canViewIndividualDetails={canViewIndividuals}
           lockedGroup={lockedGroup}
           visibleGroupFilter={dashboardGroupFilter}
           isAdmin={authLevel === 'admin'}
           isPresentationMode={true}
-          onTogglePresentation={setIsPresentationMode}
+          onTogglePresentation={setIsLearningPresentation}
           onNotify={notify}
         />
         <Toast toast={toast} onDismiss={() => setToast(null)} />
@@ -426,135 +693,181 @@ export function App() {
     );
   }
 
+  // Fullscreen Presentation Mode — Ban Thể Chất
+  if (isPtPresentation && canUsePhysicalPresentation) {
+    return (
+      <>
+        <PtPresentationMode
+          ptWeeks={ptWeeks}
+          selectedWeekId={selectedPtWeekId}
+          onSelectWeek={setSelectedPtWeekId}
+          members={members}
+          ptRecords={ptRecords}
+          cohortName={uiSettings.cohortName?.trim() || 'Nhân Sinh'}
+          groupNames={uiSettings.groupNames}
+          onSelectMember={setPresentationJourneyMember}
+          onExit={() => setIsPtPresentation(false)}
+          onNotify={notify}
+        />
+        <MemberJourneyModal
+          member={presentationJourneyMember}
+          ptWeeks={ptWeeks}
+          ptRecords={ptRecords}
+          groupNames={uiSettings.groupNames}
+          onClose={() => setPresentationJourneyMember(null)}
+        />
+        <Toast toast={toast} onDismiss={() => setToast(null)} />
+      </>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-canvas text-slate-900">
-      <Sidebar
-        activeTab={activeTab}
-        onSelectTab={handleSelectTab}
-        allowedTabs={allowedTabs}
+    <>
+      <UnifiedAppShell
+        activeModule={activeModule}
+        onSelectModule={handleSelectModule}
+        learningTab={activeTab}
+        allowedLearningTabs={allowedTabs}
+        onSelectLearningTab={handleSelectLearningTab}
+        currentLearningWeek={currentWeek}
+        learningTotalMembers={sidebarSummary.totalMembers}
+        learningQualifiedCount={sidebarSummary.qualifiedCount}
+        learningQualifiedRate={sidebarSummary.qualifiedRate}
+        pendingLearningHonorCount={pendingLearningHonorCount}
+        canUseLearningPresentation={canUseLearningPresentation}
+        onOpenLearningPresentation={handleOpenLearningPresentation}
+        ptSubTab={ptSubTab}
+        pendingPtHonorCount={pendingPtHonorCount}
+        onSelectPtSubTab={handleSelectPtSubTab}
+        onOpenPtPresentation={handleOpenPtPresentation}
+        onClickGameshow={handleClickGameshow}
         currentAccount={currentAccount}
+        authLevel={authLevel}
+        lockedGroup={lockedGroup}
+        uiSettings={uiSettings}
         onOpenLogin={() => setIsLoginModalOpen(true)}
         onLogout={handleLogout}
-        uiSettings={uiSettings}
-        canUsePresentation={canUsePresentation}
-        currentWeek={currentWeek}
-        totalMembers={sidebarSummary.totalMembers}
-        qualifiedCount={sidebarSummary.qualifiedCount}
-        qualifiedRate={sidebarSummary.qualifiedRate}
-        onOpenPresentation={handleOpenPresentation}
-      />
-
-      <MobileHeader
-        currentWeek={currentWeek}
-        currentAccount={currentAccount}
-        uiSettings={uiSettings}
-        canUsePresentation={canUsePresentation}
-        onOpenLogin={() => setIsLoginModalOpen(true)}
-        onLogout={handleLogout}
-        onOpenPresentation={handleOpenPresentation}
-      />
-
-      <div className="lg:pl-72">
-        {/* Desktop Header: Tiêu đề trang & Bộ điều khiển Sáng/Tối + Cỡ chữ A/A+ */}
-        <header className="hidden lg:flex sticky top-0 z-20 h-16 bg-surface/90 backdrop-blur-md border-b border-slate-200 px-8 items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="text-sm font-bold text-slate-900 truncate">
-              {TAB_TITLES[activeTab]}
-            </span>
-            {currentWeek && (
-              <>
-                <span className="text-slate-300" aria-hidden="true">
-                  /
-                </span>
-                <span className="text-sm font-medium text-slate-500 truncate tabular-nums">
-                  {currentWeek.label}
-                  {currentWeek.topic ? ` — ${currentWeek.topic}` : ''}
-                </span>
-              </>
-            )}
-          </div>
-
-          <DisplayControls />
-        </header>
-
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:py-8">
-          {activeTab === 'dashboard' && (
-            <WeeklyDashboard
-              members={members}
-              logs={logs}
-              weeks={weeks}
-              selectedWeek={selectedWeek}
-              onSelectWeek={setSelectedWeek}
-              uiSettings={uiSettings}
-              groupNotes={groupNotes}
-              onSaveGroupNote={handleSaveGroupNote}
-              canUsePresentation={canUsePresentation}
-              canViewIndividualDetails={canViewIndividuals}
-              lockedGroup={lockedGroup}
-              visibleGroupFilter={dashboardGroupFilter}
-              isAdmin={authLevel === 'admin'}
-              isPresentationMode={false}
-              onTogglePresentation={setIsPresentationMode}
-              onNotify={notify}
-            />
-          )}
-
-          {activeTab === 'checkin' &&
-            (Boolean(currentAccount) || allowedTabs.includes('checkin')) && (
-              <DailyCheckIn
+      >
+        {activeModule === 'learning' ? (
+          <>
+            {activeTab === 'dashboard' && (
+              <WeeklyDashboard
                 members={members}
                 logs={logs}
                 weeks={weeks}
                 selectedWeek={selectedWeek}
                 onSelectWeek={setSelectedWeek}
+                uiSettings={uiSettings}
+                groupNotes={groupNotes}
+                learningHonors={learningHonors}
+                authLevel={authLevel}
+                onSaveGroupNote={handleSaveGroupNote}
+                onUpdateMemberAvatar={handleUpdateMemberAvatar}
+                onToggleLearningPrevHonors={handleToggleLearningPrevHonors}
+                onOpenHonorManagement={() => handleSelectLearningTab('admin')}
+                canUsePresentation={canUseLearningPresentation}
+                canViewIndividualDetails={canViewIndividuals}
                 lockedGroup={lockedGroup}
-                currentAccount={currentAccount}
-                groupNames={uiSettings.groupNames}
-                onUpsertLog={handleUpsertLog}
-                onUpsertLogsBatch={handleUpsertLogsBatch}
+                visibleGroupFilter={dashboardGroupFilter}
+                isAdmin={authLevel === 'admin'}
+                isPresentationMode={false}
+                onTogglePresentation={setIsLearningPresentation}
                 onNotify={notify}
               />
             )}
 
-          {activeTab === 'insights' && allowedTabs.includes('insights') && (
-            <InsightsSupport
-              members={members}
-              logs={logs}
-              weeks={weeks}
-              selectedWeek={selectedWeek}
-              groupNames={uiSettings.groupNames}
-              onSelectWeek={setSelectedWeek}
-              onNotify={notify}
-            />
-          )}
+            {activeTab === 'checkin' &&
+              Boolean(currentAccount) &&
+              allowedTabs.includes('checkin') && (
+                <DailyCheckIn
+                  members={members}
+                  logs={logs}
+                  weeks={weeks}
+                  selectedWeek={selectedWeek}
+                  onSelectWeek={setSelectedWeek}
+                  lockedGroup={lockedGroup}
+                  currentAccount={currentAccount}
+                  groupNames={uiSettings.groupNames}
+                  onUpsertLog={handleUpsertLog}
+                  onUpsertLogsBatch={handleUpsertLogsBatch}
+                  onNotify={notify}
+                />
+              )}
 
-          {activeTab === 'admin' && allowedTabs.includes('admin') && (
-            <AdminSettings
-              members={members}
-              weeks={weeks}
-              logs={logs}
-              accounts={accounts}
-              uiSettings={uiSettings}
-              selectedWeek={selectedWeek}
-              isAdmin={authLevel === 'admin'}
-              onSelectWeek={setSelectedWeek}
-              onSaveMember={handleSaveMember}
-              onDeleteMember={handleDeleteMember}
-              onSaveWeek={handleSaveWeek}
-              onUpdateAccountDetails={handleUpdateAccountDetails}
-              onSaveUiSettings={handleSaveUiSettings}
-              onNotify={notify}
-            />
-          )}
-        </main>
-      </div>
+            {activeTab === 'insights' && allowedTabs.includes('insights') && (
+              <InsightsSupport
+                members={members}
+                logs={logs}
+                weeks={weeks}
+                selectedWeek={selectedWeek}
+                groupNames={uiSettings.groupNames}
+                learningHonors={learningHonors}
+                onSelectWeek={setSelectedWeek}
+                onNotify={notify}
+              />
+            )}
 
-      <MobileBottomNav
-        activeTab={activeTab}
-        allowedTabs={allowedTabs}
-        currentAccount={currentAccount}
-        onSelectTab={handleSelectTab}
-      />
+            {activeTab === 'admin' && allowedTabs.includes('admin') && (
+              <AdminSettings
+                members={members}
+                weeks={weeks}
+                logs={logs}
+                learningHonors={learningHonors}
+                accounts={accounts}
+                uiSettings={uiSettings}
+                selectedWeek={selectedWeek}
+                authLevel={authLevel}
+                lockedGroup={lockedGroup}
+                isAdmin={authLevel === 'admin'}
+                onSelectWeek={setSelectedWeek}
+                onUpsertLearningHonor={handleUpsertLearningHonor}
+                onSaveMember={handleSaveMember}
+                onDeleteMember={handleDeleteMember}
+                onSaveWeek={handleSaveWeek}
+                onUpdateAccountDetails={handleUpdateAccountDetails}
+                onCreateAccount={handleCreateAccount}
+                onDeleteAccount={handleDeleteAccount}
+                onSaveUiSettings={handleSaveUiSettings}
+                onNotify={notify}
+              />
+            )}
+          </>
+        ) : (
+          <PhysicalTrainingModule
+            subTab={ptSubTab}
+            selectedWeekId={selectedPtWeekId}
+            onSelectWeekId={setSelectedPtWeekId}
+            authLevel={authLevel}
+            lockedGroup={lockedGroup}
+            members={members}
+            ptWeeks={ptWeeks}
+            ptRecords={ptRecords}
+            uiSettings={uiSettings}
+            isGameshowOpen={isGameshowOpen}
+            onOpenGameshowModal={() => setIsGameshowOpen(true)}
+            onCloseGameshowModal={() => setIsGameshowOpen(false)}
+            onClickGameshow={handleClickGameshow}
+            onOpenPresentation={handleOpenPtPresentation}
+            onOpenLogin={() => setIsLoginModalOpen(true)}
+            onSelectSubTab={handleSelectPtSubTab}
+            onSaveMember={handleSaveMember}
+            onDeleteMember={handleDeleteMember}
+            onCreatePtWeek={handleCreatePtWeek}
+            onUpdatePtWeek={handleUpdatePtWeek}
+            onDeletePtWeek={handleDeletePtWeek}
+            onSyncMembersToWeek={handleSyncMembersToPtWeek}
+            onSavePtRecord={handleSavePtRecord}
+            onDeletePtRecord={handleDeletePtRecord}
+            onSavePtSystemSettings={handleSavePtSystemSettings}
+            onTogglePhysicalPrevHonors={handleTogglePhysicalPrevHonors}
+            onJumpToAccountAdmin={() => {
+              setActiveModule('learning');
+              setActiveTab('admin');
+            }}
+            onNotify={notify}
+          />
+        )}
+      </UnifiedAppShell>
 
       <LoginModal
         isOpen={isLoginModalOpen}
@@ -564,7 +877,7 @@ export function App() {
       />
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />
-    </div>
+    </>
   );
 }
 

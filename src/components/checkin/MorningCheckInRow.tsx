@@ -9,6 +9,7 @@ import {
   Member,
 } from '../../types';
 import { isLogMorningPerfect } from '../../utils/analytics';
+import { MemberFunAvatar } from '../common/MemberFunAvatar';
 
 interface MorningCheckInRowProps {
   member: Member;
@@ -25,7 +26,7 @@ const ATTENDANCE_ACTIVE_STYLE: Record<AttendanceButtonOption, string> = {
   Vắng: 'bg-rose-600 text-white border-rose-600',
 };
 
-export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = ({
+export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
   member,
   log,
   date,
@@ -115,12 +116,23 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = ({
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
         {/* Member Identity + Mobile Status */}
         <div className="flex items-center justify-between gap-2.5 min-w-0 xl:w-72 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 font-bold text-sm flex items-center justify-center shrink-0 tabular-nums">
-              {member.stt}
-            </span>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <MemberFunAvatar
+              memberId={member.id}
+              fullName={member.fullName}
+              avatarUrl={member.avatarUrl}
+              sizeClass="w-9 h-9"
+              ringClass={
+                morningPerfect
+                  ? 'ring-2 ring-emerald-400'
+                  : 'ring-2 ring-slate-200'
+              }
+            />
             <div className="min-w-0">
-              <h3 className="text-base font-bold text-slate-900 truncate">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                <span className="text-slate-400 font-semibold mr-1 tabular-nums">
+                  #{member.stt}
+                </span>
                 {member.fullName}
               </h3>
               <p className="text-xs font-medium text-slate-500 truncate">
@@ -147,7 +159,7 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = ({
                     key={option}
                     type="button"
                     onClick={() => handleAttendanceSelect(option)}
-                    className={`min-h-[42px] px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold border transition-all ${
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold border transition-colors ${
                       active
                         ? ATTENDANCE_ACTIVE_STYLE[option]
                         : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
@@ -176,7 +188,7 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = ({
                     key={camOption}
                     type="button"
                     onClick={() => handleCameraSelect(camOption)}
-                    className={`min-h-[42px] px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold border inline-flex items-center justify-center gap-1.5 transition-all ${
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold border inline-flex items-center justify-center gap-1.5 transition-colors ${
                       active
                         ? isOn
                           ? 'bg-sky-600 text-white border-sky-600'
@@ -224,4 +236,4 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = ({
       )}
     </article>
   );
-};
+});

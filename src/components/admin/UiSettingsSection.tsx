@@ -102,7 +102,9 @@ export const UiSettingsSection: React.FC<UiSettingsSectionProps> = ({
     key:
       | 'showGroupSummary'
       | 'showPercentage'
-      | 'allowGroupOfficerViewOtherGroups',
+      | 'allowGroupOfficerViewOtherGroups'
+      | 'showLearningPrevHonors'
+      | 'showPhysicalPrevHonors',
     label: string
   ) => {
     const nextValue = !uiSettings[key];
@@ -257,6 +259,19 @@ export const UiSettingsSection: React.FC<UiSettingsSectionProps> = ({
             handleToggle(
               'allowGroupOfficerViewOtherGroups',
               'Cán sự nhóm xem tổng kết nhóm khác'
+            )
+          }
+        />
+
+        <ToggleRow
+          id="toggle-show-learning-prev-honors"
+          title="Hiển thị Banner Vinh Danh Tuần Trước (Ban Học Tập)"
+          description="Bật/tắt việc công bố danh sách các học viên được vinh danh tuần trước ở đầu trang Báo Cáo Tuần."
+          checked={uiSettings.showLearningPrevHonors}
+          onToggle={() =>
+            handleToggle(
+              'showLearningPrevHonors',
+              'Hiển thị Vinh danh tuần trước (Ban Học Tập)'
             )
           }
         />

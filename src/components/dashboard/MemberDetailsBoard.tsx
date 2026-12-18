@@ -28,11 +28,11 @@ export const MemberDetailsBoard: React.FC<MemberDetailsBoardProps> = ({
   return (
     <div className="space-y-6">
       {/* 1. Danh sách Đạt chuẩn cả tuần */}
-      <section className="bg-surface rounded-2xl border border-slate-200 p-5 sm:p-6">
-        <div className="mb-5">
+      <section className="bg-surface rounded-2xl border border-slate-200 p-4 sm:p-5">
+        <div className="mb-4">
           <h2
             className={`font-extrabold text-slate-900 tracking-tight tabular-nums ${
-              presentationMode ? 'text-2xl sm:text-3xl' : 'text-xl'
+              presentationMode ? 'text-2xl sm:text-3xl' : 'text-base sm:text-lg'
             }`}
           >
             Danh sách đạt chuẩn cả tuần ({totalQualified})
@@ -105,11 +105,11 @@ export const MemberDetailsBoard: React.FC<MemberDetailsBoardProps> = ({
       </section>
 
       {/* 2. Danh sách Cần lưu ý / Sát sao (hiển thị trực tiếp Ghi chú buổi sáng & ghi chú chung) */}
-      <section className="bg-surface rounded-2xl border border-slate-200 p-5 sm:p-6">
-        <div className="mb-5">
+      <section className="bg-surface rounded-2xl border border-slate-200 p-4 sm:p-5">
+        <div className="mb-4">
           <h2
             className={`font-extrabold text-slate-900 tracking-tight tabular-nums ${
-              presentationMode ? 'text-2xl sm:text-3xl' : 'text-xl'
+              presentationMode ? 'text-2xl sm:text-3xl' : 'text-base sm:text-lg'
             }`}
           >
             Danh sách cần lưu ý / sát sao ({attentionList.length})

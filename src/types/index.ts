@@ -26,13 +26,23 @@ export type HomeworkStatus =
 
 export type CameraStatus = 'Có' | 'Không' | 'Chưa chấm';
 
-export type AccountRole = 'admin' | 'banhoctap' | 'group' | 'group_officer';
+export type AppModule = 'learning' | 'physical';
+
+export type PtSubTabId = 'tracker' | 'members' | 'settings';
+
+export type AccountRole =
+  | 'admin'
+  | 'banhoctap'
+  | 'banthechat'
+  | 'group'
+  | 'group_officer';
 
 export type AuthLevel =
   | 'guest'
   | 'group'
   | 'group_officer'
   | 'banhoctap'
+  | 'banthechat'
   | 'admin';
 
 export interface UserAccount {
@@ -102,6 +112,14 @@ export function normalizeAccountRole(
     .toLowerCase();
   if (r === 'admin') return 'admin';
   if (r === 'banhoctap' || r === 'bht') return 'banhoctap';
+  if (
+    r === 'banthechat' ||
+    r === 'btc' ||
+    r === 'physical_committee' ||
+    r === 'physical_officer'
+  ) {
+    return 'banthechat';
+  }
   if (r === 'group' || r === 'group_officer') return 'group';
 
   const u = String(fallbackUsername ?? '')
@@ -109,6 +127,7 @@ export function normalizeAccountRole(
     .toLowerCase();
   if (u === 'admin') return 'admin';
   if (u === 'banhoctap') return 'banhoctap';
+  if (u === 'banthechat') return 'banthechat';
   return 'group';
 }
 
@@ -119,6 +138,10 @@ export interface UiSettings {
   showGroupSummary: boolean;
   showPercentage: boolean;
   allowGroupOfficerViewOtherGroups: boolean;
+  showLearningPrevHonors: boolean;
+  showPhysicalPrevHonors: boolean;
+  cohortName: string;
+  gameshowUrl: string;
 }
 
 export const DEFAULT_UI_SETTINGS: UiSettings = {
@@ -133,9 +156,23 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
   showGroupSummary: true,
   showPercentage: false,
   allowGroupOfficerViewOtherGroups: true,
+  showLearningPrevHonors: true,
+  showPhysicalPrevHonors: true,
+  cohortName: 'Nhân Sinh',
+  gameshowUrl: '',
 };
 
 export type CheckInSessionMode = 'morning' | 'evening';
+
+export type FinalGoal = '' | '5km' | '10km' | '15km' | '21km';
+
+export const FINAL_GOAL_OPTIONS: FinalGoal[] = [
+  '',
+  '5km',
+  '10km',
+  '15km',
+  '21km',
+];
 
 export interface Member {
   id: string;
@@ -146,6 +183,9 @@ export interface Member {
   status: MemberStatus;
   joinedDate: string; // YYYY-MM-DD
   inactiveDate?: string; // YYYY-MM-DD (khi status === 'inactive')
+  finalGoal?: FinalGoal;
+  isActive?: boolean;
+  avatarUrl?: string; // Ảnh đại diện vui nhộn (data URL / URL / 'preset:<key>')
 }
 
 export interface DailyLog {
@@ -273,3 +313,67 @@ export const HOMEWORK_OPTIONS: HomeworkButtonOption[] = [
 ];
 
 export const CAMERA_OPTIONS: CameraButtonOption[] = ['Có', 'Không'];
+
+// ============================================================================
+// Ban Thể Chất (Rèn luyện thể chất)
+// ============================================================================
+
+export type PtSportType = 'run' | 'bike';
+
+export type PtDayKey = 'd1' | 'd2' | 'd3' | 'd4' | 'd5' | 'd6' | 'd7';
+
+export interface PtDayEntry {
+  km: number;
+  sport: PtSportType;
+}
+
+export type PtDailyLogs = Record<PtDayKey, PtDayEntry>;
+
+export type PtEvaluationStatus =
+  | 'Đạt'
+  | 'Chưa đạt'
+  | 'Xin phép'
+  | 'Bệnh'
+  | 'Chấn thương';
+
+export const PT_STATUS_OPTIONS: PtEvaluationStatus[] = [
+  'Đạt',
+  'Chưa đạt',
+  'Xin phép',
+  'Bệnh',
+  'Chấn thương',
+];
+
+export type PtNominationStatus = 'none' | 'pending' | 'approved' | 'rejected';
+
+export interface LearningHonorRecord {
+  id: string;
+  weekNumber: number;
+  memberId: string;
+  isNominated: boolean;
+  nominationStatus: PtNominationStatus;
+  reason: string;
+  updatedAt: string;
+}
+
+export interface PtWeek {
+  id: string;
+  weekNumber: number;
+  title: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  createdAt?: string;
+}
+
+export interface PtWeeklyRecord {
+  id: string;
+  weekId: string;
+  memberId: string;
+  dailyLogs: PtDailyLogs;
+  totalKm: number;
+  status: PtEvaluationStatus;
+  note: string;
+  isNominated: boolean;
+  nominationStatus: PtNominationStatus;
+  updatedAt: string;
+}

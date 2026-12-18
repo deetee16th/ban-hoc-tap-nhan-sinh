@@ -2,12 +2,18 @@ import {
   AttendanceStatus,
   CameraStatus,
   DailyLog,
+  FinalGoal,
   GroupPresentationNoteMap,
   HomeworkStatus,
+  LearningHonorRecord,
   Member,
+  PtDailyLogs,
+  PtWeek,
+  PtWeeklyRecord,
   UserAccount,
   WeekConfig,
 } from '../types';
+import { computePtKmBreakdown } from '../utils/ptAnalytics';
 
 export const SEED_ACCOUNTS: UserAccount[] = [
   {
@@ -26,6 +32,16 @@ export const SEED_ACCOUNTS: UserAccount[] = [
     password: '123456',
     displayName: 'Ban Học Tập',
     role: 'banhoctap',
+    group_id: null,
+    groupId: null,
+    assignedGroup: null,
+  },
+  {
+    id: 'acc-btc',
+    username: 'banthechat',
+    password: '123456',
+    displayName: 'Ban Thể Chất',
+    role: 'banthechat',
     group_id: null,
     groupId: null,
     assignedGroup: null,
@@ -662,3 +678,172 @@ export function createSeedLogs(): DailyLog[] {
 }
 
 export const SEED_LOGS: DailyLog[] = createSeedLogs();
+
+// ============================================================================
+// Seed Ban Thể Chất (dùng khi chạy Local Fallback không có Supabase)
+// ============================================================================
+
+const SEED_FINAL_GOALS: Record<string, FinalGoal> = {
+  'm-01': '10km',
+  'm-02': '21km',
+  'm-03': '15km',
+  'm-04': '10km',
+  'm-05': '5km',
+  'm-07': '15km',
+  'm-08': '21km',
+  'm-09': '10km',
+  'm-10': '15km',
+  'm-11': '10km',
+  'm-12': '5km',
+  'm-13': '10km',
+  'm-14': '21km',
+  'm-15': '15km',
+  'm-16': '15km',
+  'm-17': '5km',
+  'm-18': '10km',
+  'm-19': '15km',
+  'm-20': '21km',
+  'm-21': '10km',
+  'm-22': '10km',
+  'm-23': '5km',
+  'm-24': '10km',
+};
+
+for (const member of SEED_MEMBERS) {
+  member.finalGoal = SEED_FINAL_GOALS[member.id] ?? '10km';
+  member.isActive = member.status === 'active';
+}
+
+export const SEED_PT_WEEKS: PtWeek[] = [
+  {
+    id: 'pt-week-1',
+    weekNumber: 1,
+    title: 'Tuần 1',
+    startDate: '2026-10-30',
+    endDate: '2026-11-05',
+  },
+  {
+    id: 'pt-week-2',
+    weekNumber: 2,
+    title: 'Tuần 2',
+    startDate: '2026-11-06',
+    endDate: '2026-11-12',
+  },
+];
+
+function makeSeedDailyLogs(
+  pattern: Array<{ km: number; sport?: 'run' | 'bike' }>
+): PtDailyLogs {
+  const keys = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'] as const;
+  const result = {} as PtDailyLogs;
+  keys.forEach((key, idx) => {
+    const item = pattern[idx] ?? { km: 0, sport: 'run' };
+    result[key] = {
+      km: item.km,
+      sport: item.sport ?? 'run',
+    };
+  });
+  return result;
+}
+
+export function createSeedPtRecords(): PtWeeklyRecord[] {
+  const records: PtWeeklyRecord[] = [];
+  const activeMembers = SEED_MEMBERS.filter((m) => m.isActive !== false);
+
+  SEED_PT_WEEKS.forEach((week, wIdx) => {
+    activeMembers.forEach((member, mIdx) => {
+      const base = ((mIdx % 5) + 1) * 1.2 + (wIdx === 1 ? 0.6 : 0);
+      const isBiker = mIdx % 4 === 2;
+      const isApproved = wIdx === 1 && (mIdx === 1 || mIdx === 7 || mIdx === 13);
+      const isPending = wIdx === 1 && (mIdx === 3 || mIdx === 18);
+      const isIncomplete = mIdx === 9 && wIdx === 1;
+
+      const dailyLogs = isIncomplete
+        ? makeSeedDailyLogs([
+            { km: 2 },
+            { km: 0 },
+            { km: 2.5 },
+            { km: 0 },
+            { km: 0 },
+            { km: 0 },
+            { km: 0 },
+          ])
+        : makeSeedDailyLogs([
+            { km: Number((base * 0.9).toFixed(1)) },
+            { km: 0 },
+            {
+              km: Number((base * 1.1).toFixed(1)),
+              sport: isBiker ? 'bike' : 'run',
+            },
+            { km: Number(base.toFixed(1)) },
+            { km: 0 },
+            {
+              km: Number((base * 1.2).toFixed(1)),
+              sport: isBiker ? 'bike' : 'run',
+            },
+            { km: Number((base * 1.4).toFixed(1)) },
+          ]);
+
+      const breakdown = computePtKmBreakdown(dailyLogs);
+
+      records.push({
+        id: `pt-rec-${week.weekNumber}-${member.id}`,
+        weekId: week.id,
+        memberId: member.id,
+        dailyLogs,
+        totalKm: breakdown.totalKm,
+        status: isIncomplete
+          ? 'Xin phép'
+          : breakdown.totalKm >= 10
+            ? 'Đạt'
+            : 'Chưa đạt',
+        note: isIncomplete
+          ? 'Báo nghỉ phép 3 ngày do công tác tỉnh'
+          : isApproved
+            ? 'Duy trì nhịp chạy 5 buổi sáng đều đặn, khích lệ cả nhóm'
+            : '',
+        isNominated: isApproved || isPending,
+        nominationStatus: isApproved
+          ? 'approved'
+          : isPending
+            ? 'pending'
+            : 'none',
+        updatedAt: '2026-11-12T06:30:00.000Z',
+      });
+    });
+  });
+
+  return records;
+}
+
+export const SEED_PT_RECORDS: PtWeeklyRecord[] = createSeedPtRecords();
+
+export const SEED_LEARNING_HONORS: LearningHonorRecord[] = [
+  {
+    id: 'lh-2-m-01',
+    weekNumber: 2,
+    memberId: 'm-01',
+    isNominated: true,
+    nominationStatus: 'approved',
+    reason: 'Hiện diện trọn vẹn, bài đúc kết truyền cảm hứng ấm áp tới toàn lớp.',
+    updatedAt: '2026-11-13T14:00:00.000Z',
+  },
+  {
+    id: 'lh-2-m-11',
+    weekNumber: 2,
+    memberId: 'm-11',
+    isNominated: true,
+    nominationStatus: 'approved',
+    reason: 'Giữ trọn nền nếp 2 tuần và tận tình hỗ trợ các cô chú lớn tuổi trong nhóm.',
+    updatedAt: '2026-11-13T14:05:00.000Z',
+  },
+  {
+    id: 'lh-2-m-23',
+    weekNumber: 2,
+    memberId: 'm-23',
+    isNominated: true,
+    nominationStatus: 'pending',
+    reason: 'Chủ động làm chủ công nghệ tự chụp và gửi bài đều đặn cả tuần.',
+    updatedAt: '2026-11-13T14:10:00.000Z',
+  },
+];
