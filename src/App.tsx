@@ -852,7 +852,6 @@ export function App() {
                 groupNames={uiSettings.groupNames}
                 learningHonors={learningHonors}
                 onSelectWeek={setSelectedWeek}
-                onNotify={notify}
               />
             )}
 

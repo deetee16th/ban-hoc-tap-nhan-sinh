@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Award, Copy } from 'lucide-react';
+import { Award } from 'lucide-react';
 import {
   DailyLog,
   getGroupDisplayName,
@@ -15,7 +15,6 @@ import {
   formatDateVN,
   formatShortDateVN,
 } from '../../utils/analytics';
-import { copyTextToClipboard } from '../../utils/zaloReport';
 
 interface InsightsSupportProps {
   members: Member[];
@@ -25,7 +24,6 @@ interface InsightsSupportProps {
   groupNames: Record<GroupId, string>;
   learningHonors?: LearningHonorRecord[];
   onSelectWeek: (weekNumber: number) => void;
-  onNotify: (text: string, tone?: 'success' | 'info') => void;
 }
 
 export const InsightsSupport: React.FC<InsightsSupportProps> = ({
@@ -36,7 +34,6 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
   groupNames,
   learningHonors = [],
   onSelectWeek,
-  onNotify,
 }) => {
   const [groupFilter, setGroupFilter] = useState<'ALL' | GroupId>('ALL');
 
@@ -84,27 +81,6 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
     return map;
   }, [learningHonors, selectedWeek]);
 
-  const handleCopyMcStories = async () => {
-    if (filteredHighlights.length === 0) {
-      onNotify('Chưa có tư liệu điểm sáng để sao chép.', 'info');
-      return;
-    }
-
-    const lines = filteredHighlights.map((item, index) => {
-      return `${index + 1}. ${item.member.fullName} (${getGroupDisplayName(item.member.group, groupNames)} - ${formatShortDateVN(item.log.date)}): ${item.log.homeworkFeedback.trim()}`;
-    });
-
-    const header = `TƯ LIỆU ĐIỂM SÁNG ${currentWeek?.label.toUpperCase() ?? `TUẦN ${selectedWeek}`}${currentWeek?.topic ? ` - ${currentWeek.topic}` : ''}\n`;
-    const ok = await copyTextToClipboard(`${header}\n${lines.join('\n')}`);
-    if (ok) {
-      onNotify(
-        `Đã sao chép ${filteredHighlights.length} câu chuyện điểm sáng cho MC đọc trên Zoom!`
-      );
-    } else {
-      onNotify('Trình duyệt không hỗ trợ sao chép tự động.', 'info');
-    }
-  };
-
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Header & Filters */}
@@ -112,7 +88,7 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-              Tư liệu MC &amp; Đồng hành học viên
+              Tổng hợp tuần &amp; Đồng hành học viên
             </p>
             <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 mt-1 tracking-tight">
               Điểm Sáng &amp; Đồng Hành
@@ -170,26 +146,15 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
 
       {/* Two Main Sections */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Góc Điểm Sáng (tự động từ Nhận xét & Đánh giá bài theo cảm xúc) */}
+        {/* Góc Điểm Sáng (tự động từ Nhận xét & Đánh giá bài) */}
         <section className="xl:col-span-7 bg-surface rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-extrabold text-slate-900 tracking-tight tabular-nums">
-                Góc Điểm Sáng ({filteredHighlights.length})
-              </h2>
-              <p className="text-sm text-slate-500 mt-0.5">
-                Các nhận xét cảm xúc về bài đúc kết để MC chia sẻ khi họp Zoom
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleCopyMcStories}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm transition-colors shrink-0"
-            >
-              <Copy className="w-4 h-4" />
-              <span>Sao chép tư liệu MC</span>
-            </button>
+          <div>
+            <h2 className="text-xl font-extrabold text-slate-900 tracking-tight tabular-nums">
+              Góc Điểm Sáng ({filteredHighlights.length})
+            </h2>
+            <p className="text-sm text-slate-500 mt-0.5">
+              Tổng hợp các nhận xét nổi bật về bài đúc kết trong tuần
+            </p>
           </div>
 
           {filteredHighlights.length === 0 ? (
