@@ -212,7 +212,7 @@ export interface WeekConfig {
 
 export type GroupPresentationNoteMap = Record<string, string>; // key: `${weekNumber}::${groupId}`
 
-export type TabId = 'dashboard' | 'checkin' | 'insights' | 'admin';
+export type TabId = 'dashboard' | 'summary' | 'checkin' | 'insights' | 'admin';
 
 export const GROUPS: GroupId[] = ['G1', 'G2', 'G3', 'G4'];
 

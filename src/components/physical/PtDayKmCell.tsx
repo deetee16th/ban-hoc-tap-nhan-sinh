@@ -171,7 +171,7 @@ export const PtDayKmCell: React.FC<PtDayKmCellProps> = React.memo(({
               : 'bg-surface border-slate-200 hover:border-slate-300'
         } ${
           isFocused
-            ? 'ring-2 ring-[#0F766E] border-[#0F766E] bg-surface'
+            ? 'ring-2 ring-[#177B82] border-[#177B82] bg-surface'
             : ''
         }`}
       >
@@ -203,11 +203,17 @@ export const PtDayKmCell: React.FC<PtDayKmCellProps> = React.memo(({
         />
       </div>
 
-      {/* Thanh pill chọn nhanh Chạy/Đi bộ hoặc Đạp xe khi focus */}
+      {/* Thanh pill chọn nhanh Chạy/Đi bộ hoặc Đạp xe khi focus (căn mép thông minh trên Mobile để không tràn cạnh màn hình) */}
       {isFocused && (
         <div
           onMouseDown={(e) => e.preventDefault()}
-          className="absolute left-1/2 -translate-x-1/2 bottom-full mb-1.5 z-40 inline-flex items-center p-0.5 rounded-xl bg-surface border border-slate-300 shadow-elevated whitespace-nowrap"
+          className={`absolute ${
+            compact && (dayKey === 'd1' || dayKey === 'd5')
+              ? 'left-0'
+              : compact && dayKey === 'd4'
+                ? 'right-0'
+                : 'left-1/2 -translate-x-1/2'
+          } bottom-full mb-1.5 z-40 inline-flex items-center p-0.5 rounded-xl bg-surface border border-slate-300 shadow-elevated whitespace-nowrap`}
         >
           <button
             type="button"
@@ -215,7 +221,7 @@ export const PtDayKmCell: React.FC<PtDayKmCellProps> = React.memo(({
             title="Phím tắt: C (Chạy/Đi bộ)"
             className={`tap-compact inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${
               entry.sport === 'run'
-                ? 'bg-[#0F766E] text-white'
+                ? 'bg-[#177B82] text-white'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >

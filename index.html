@@ -6,27 +6,137 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#121316" />
+    <meta name="theme-color" content="#EEF7F3" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Nhân Sinh" />
-    <link rel="icon" type="image/svg+xml" href="/pwa-icon.svg" />
-    <link rel="apple-touch-icon" href="/pwa-icon.svg" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta property="og:image" content="/pwa-512x512.png" />
     <title>Lớp Nhân Sinh — Quản lý học tập &amp; rèn luyện</title>
     <script>
       // Áp dụng giao diện Sáng/Tối và cỡ chữ trước khi vẽ trang để tránh nháy màn hình
       (function () {
         try {
           var root = document.documentElement;
-          var theme = localStorage.getItem('nhansinh_theme') || localStorage.getItem('nslt_theme');
+          var theme =
+            localStorage.getItem('nhansinh_theme') ||
+            localStorage.getItem('nslt_theme');
           if (theme !== 'light' && theme !== 'dark') {
-            theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+            theme = window.matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark'
+              : 'light';
           }
-          if (theme === 'dark') root.classList.add('dark');
-          if (localStorage.getItem('nslt_font_scale') === 'large') root.classList.add('text-large');
+          if (theme === 'dark') {
+            root.classList.add('dark');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#0C1816');
+          }
+          if (localStorage.getItem('nslt_font_scale') === 'large') {
+            root.classList.add('text-large');
+          }
         } catch (e) {}
       })();
     </script>
+    <style>
+      /* Màn hình chào Phượng Hoàng khi vừa mở web (Ghibli Meadow & Mint Breeze) */
+      #app-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background-color: #eef7f3;
+        background-image:
+          radial-gradient(circle at 25% 20%, rgba(151, 225, 226, 0.48), transparent 58%),
+          radial-gradient(circle at 75% 22%, rgba(250, 220, 148, 0.42), transparent 56%),
+          radial-gradient(circle at 50% 80%, rgba(161, 222, 193, 0.42), transparent 60%);
+        color: #142720;
+        font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+        transition: opacity 0.36s ease, visibility 0.36s ease;
+        animation: splashFailsafe 0.4s ease 2.2s forwards;
+      }
+      html.dark #app-splash {
+        background-color: #0c1816;
+        background-image:
+          radial-gradient(circle at 28% 22%, rgba(37, 116, 122, 0.34), transparent 58%),
+          radial-gradient(circle at 72% 24%, rgba(194, 139, 44, 0.24), transparent 54%);
+        color: #f8fdfb;
+      }
+      #app-splash.splash-hidden {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .splash-emblem-wrap {
+        position: relative;
+        width: 92px;
+        height: 92px;
+        border-radius: 26px;
+        padding: 3px;
+        background: linear-gradient(135deg, #fde68a 0%, #f59e0b 52%, #34b0b3 100%);
+        box-shadow:
+          0 16px 38px -10px rgba(217, 119, 6, 0.36),
+          0 6px 18px -6px rgba(23, 123, 130, 0.24);
+        animation: splashFloat 1.6s ease-in-out infinite alternate;
+      }
+      .splash-emblem-img {
+        width: 100%;
+        height: 100%;
+        display: block;
+        object-fit: cover;
+        border-radius: 23px;
+      }
+      .splash-title {
+        font-size: 19px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        margin: 2px 0 0;
+      }
+      .splash-sub {
+        font-size: 12.5px;
+        font-weight: 600;
+        opacity: 0.76;
+        margin: -6px 0 0;
+      }
+      .splash-bar {
+        width: 112px;
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(35, 122, 86, 0.16);
+        overflow: hidden;
+        margin-top: 2px;
+      }
+      html.dark .splash-bar {
+        background: rgba(127, 219, 224, 0.18);
+      }
+      .splash-bar-fill {
+        width: 55%;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #237a56, #1f959b, #ea9414);
+        animation: splashSlide 0.95s ease-in-out infinite alternate;
+      }
+      @keyframes splashFloat {
+        from { transform: translateY(0px) scale(1); }
+        to { transform: translateY(-4px) scale(1.02); }
+      }
+      @keyframes splashSlide {
+        from { transform: translateX(-18%); }
+        to { transform: translateX(98%); }
+      }
+      @keyframes splashFailsafe {
+        to {
+          opacity: 0;
+          visibility: hidden;
+          pointer-events: none;
+        }
+      }
+    </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -35,6 +145,18 @@
     />
   </head>
   <body class="bg-canvas text-slate-900 antialiased">
+    <div id="app-splash" aria-hidden="true">
+      <div class="splash-emblem-wrap">
+        <img
+          src="/phoenix-logo.png"
+          alt="Logo Phượng Hoàng Lớp Nhân Sinh"
+          class="splash-emblem-img"
+        />
+      </div>
+      <div class="splash-title">Thấu Suốt Nhân Sinh</div>
+      <div class="splash-sub">Học Tập &amp; Rèn Luyện Tinh Tấn</div>
+      <div class="splash-bar"><div class="splash-bar-fill"></div></div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

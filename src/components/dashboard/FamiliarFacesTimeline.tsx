@@ -401,7 +401,7 @@ export const FamiliarFacesTimeline: React.FC<FamiliarFacesTimelineProps> = ({
               }}
               className={`tap-compact px-3 py-1 rounded-full text-xs font-bold border transition-colors ${
                 effectiveGroup === 'ALL'
-                  ? 'bg-[#1E5631] border-[#1E5631] text-white'
+                  ? 'bg-[#237A56] border-[#237A56] text-white'
                   : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
               }`}
             >
@@ -417,7 +417,7 @@ export const FamiliarFacesTimeline: React.FC<FamiliarFacesTimelineProps> = ({
                 }}
                 className={`tap-compact px-3 py-1 rounded-full text-xs font-bold border transition-colors ${
                   effectiveGroup === g
-                    ? 'bg-[#1E5631] border-[#1E5631] text-white'
+                    ? 'bg-[#237A56] border-[#237A56] text-white'
                     : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
                 }`}
               >

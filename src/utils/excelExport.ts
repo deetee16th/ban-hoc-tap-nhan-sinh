@@ -11,11 +11,18 @@ import {
 import {
   formatDateVN,
   formatShortDateVN,
+  getWeekdayVN,
+  isLogGraded,
   isMemberActiveInWeek,
   isMemberEligibleOnDate,
   isMemberInactiveOnDate,
   isMemberNotJoinedYet,
 } from './analytics';
+import {
+  LearningPeriodSummaryReport,
+  MemberPeriodSummaryRow,
+  PeriodAggregateMetrics,
+} from './summaryAnalytics';
 
 export interface WeeklySummaryExportRow {
   STT: number;
@@ -347,6 +354,27 @@ export function buildWeekSummaryTsv(
   return lines.join('\n');
 }
 
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function copyWeekSummaryForGoogleSheets(
   week: WeekConfig,
   members: Member[],
@@ -361,23 +389,461 @@ export async function copyWeekSummaryForGoogleSheets(
     groupNames,
     learningHonors
   );
+  return copyTextToClipboard(tsv);
+}
 
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(tsv);
-      return true;
-    }
-    const textarea = document.createElement('textarea');
-    textarea.value = tsv;
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
-    document.body.appendChild(textarea);
-    textarea.focus();
-    textarea.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(textarea);
-    return ok;
-  } catch {
-    return false;
+// ============================================================================
+// Xuất Tổng Hợp Học Tập Cả Lớp (Theo Tuần & Theo Tháng)
+// ============================================================================
+
+export interface PeriodSummaryExportRow {
+  STT: number | string;
+  Nhóm: string;
+  'Họ tên': string;
+  'Trạng thái': string;
+  'Buổi đã chấm': number;
+  'Buổi đủ ĐK': number;
+  'Đúng giờ': number;
+  'Tỷ lệ Đúng giờ (%)': number;
+  Muộn: number;
+  'Vắng CP': number;
+  'Vắng KP': number;
+  'Mở cam': number;
+  'Tỷ lệ Mở cam (%)': number;
+  'Tắt cam': number;
+  'Bài đúng hạn': number;
+  'Tỷ lệ Bài đúng hạn (%)': number;
+  'Bài muộn': number;
+  'Thiếu bài': number;
+  'Điểm sáng': number;
+  'Vinh danh': string;
+  'Tổng lưu ý': number;
+  'Kết quả kỳ': string;
+  'Ghi chú': string;
+}
+
+function formatRowHonorText(row: MemberPeriodSummaryRow): string {
+  const approved = row.honorDetails.filter((h) => h.status === 'approved');
+  const pending = row.honorDetails.filter((h) => h.status === 'pending');
+
+  if (approved.length > 0) {
+    const labels = approved.map((h) => h.weekLabel).join(', ');
+    return approved.length === 1
+      ? `Được duyệt (${labels})`
+      : `${approved.length} lần (${labels})`;
   }
+  if (pending.length > 0) {
+    const labels = pending.map((h) => h.weekLabel).join(', ');
+    return `Nhóm đề xuất (${labels})`;
+  }
+  return '';
+}
+
+function formatRowResultText(row: MemberPeriodSummaryRow): string {
+  if (row.gradedDays === 0) return 'Chưa chấm';
+  if (row.isPeriodQualified) return 'Đạt chuẩn';
+  if (row.totalIssues > 0) return `Cần lưu ý (${row.totalIssues})`;
+  return 'Đã chấm';
+}
+
+function buildAggregateSummaryExportRow(
+  label: string,
+  groupName: string,
+  agg: PeriodAggregateMetrics
+): PeriodSummaryExportRow {
+  return {
+    STT: '',
+    Nhóm: groupName,
+    'Họ tên': label,
+    'Trạng thái': `${agg.memberCount} học viên`,
+    'Buổi đã chấm': agg.gradedSessionTotal,
+    'Buổi đủ ĐK': agg.eligibleSessionTotal,
+    'Đúng giờ': agg.onTimeCount,
+    'Tỷ lệ Đúng giờ (%)': agg.onTimeRate,
+    Muộn: agg.lateCount,
+    'Vắng CP': agg.absentExcusedCount,
+    'Vắng KP': agg.absentUnexcusedCount,
+    'Mở cam': agg.cameraOnCount,
+    'Tỷ lệ Mở cam (%)': agg.cameraRate,
+    'Tắt cam': agg.cameraOffCount,
+    'Bài đúng hạn': agg.homeworkOnTimeCount,
+    'Tỷ lệ Bài đúng hạn (%)': agg.homeworkRate,
+    'Bài muộn': agg.homeworkLateCount,
+    'Thiếu bài': agg.homeworkMissingCount,
+    'Điểm sáng': agg.highlightTotal,
+    'Vinh danh':
+      agg.approvedHonorTotal > 0 ? `${agg.approvedHonorTotal} lượt duyệt` : '',
+    'Tổng lưu ý': agg.totalIssues,
+    'Kết quả kỳ': `Đạt chuẩn: ${agg.qualifiedMemberCount}/${agg.memberCount} (${agg.qualifiedMemberRate}%)`,
+    'Ghi chú': '',
+  };
+}
+
+export function buildPeriodSummaryExportRows(
+  report: LearningPeriodSummaryReport,
+  groupNames?: Record<GroupId, string>,
+  lockedGroupFilter?: GroupId | null
+): PeriodSummaryExportRow[] {
+  const sourceRows = lockedGroupFilter
+    ? report.rows.filter((r) => r.member.group === lockedGroupFilter)
+    : report.rows;
+
+  const memberExportRows: PeriodSummaryExportRow[] = sourceRows.map((row) => ({
+    STT: row.member.stt,
+    Nhóm: getGroupDisplayName(row.member.group, groupNames),
+    'Họ tên': row.member.fullName,
+    'Trạng thái': row.lifecycleLabel,
+    'Buổi đã chấm': row.gradedDays,
+    'Buổi đủ ĐK': row.eligibleDays,
+    'Đúng giờ': row.onTimeCount,
+    'Tỷ lệ Đúng giờ (%)': row.onTimeRate,
+    Muộn: row.lateCount,
+    'Vắng CP': row.absentExcusedCount,
+    'Vắng KP': row.absentUnexcusedCount,
+    'Mở cam': row.cameraOnCount,
+    'Tỷ lệ Mở cam (%)': row.cameraRate,
+    'Tắt cam': row.cameraOffCount,
+    'Bài đúng hạn': row.homeworkOnTimeCount,
+    'Tỷ lệ Bài đúng hạn (%)': row.homeworkRate,
+    'Bài muộn': row.homeworkLateCount,
+    'Thiếu bài': row.homeworkMissingCount,
+    'Điểm sáng': row.highlightCount,
+    'Vinh danh': formatRowHonorText(row),
+    'Tổng lưu ý': row.totalIssues,
+    'Kết quả kỳ': formatRowResultText(row),
+    'Ghi chú': row.notesSummary,
+  }));
+
+  if (lockedGroupFilter) {
+    const grpAgg = report.groupAggregates[lockedGroupFilter];
+    const grpName = getGroupDisplayName(lockedGroupFilter, groupNames);
+    memberExportRows.push(
+      buildAggregateSummaryExportRow(
+        `TỔNG ${grpName.toUpperCase()}`,
+        grpName,
+        grpAgg
+      )
+    );
+  } else {
+    for (const g of GROUPS) {
+      const grpName = getGroupDisplayName(g, groupNames);
+      memberExportRows.push(
+        buildAggregateSummaryExportRow(
+          `TỔNG ${grpName.toUpperCase()}`,
+          grpName,
+          report.groupAggregates[g]
+        )
+      );
+    }
+    memberExportRows.push(
+      buildAggregateSummaryExportRow(
+        'TỔNG CẢ LỚP',
+        'Cả lớp',
+        report.classAggregate
+      )
+    );
+  }
+
+  return memberExportRows;
+}
+
+function buildPeriodGroupDetailRows(
+  studyDates: string[],
+  group: GroupId,
+  members: Member[],
+  logs: DailyLog[]
+): Array<Record<string, string>> {
+  const groupMembers = members
+    .filter((m) => m.group === group)
+    .sort((a, b) => a.stt - b.stt);
+
+  const logByKey = new Map<string, DailyLog>();
+  for (const log of logs) {
+    if (!log.date || !log.memberId) continue;
+    const key = `${log.date}::${log.memberId}`;
+    const prev = logByKey.get(key);
+    if (!prev || (!isLogGraded(prev) && isLogGraded(log))) {
+      logByKey.set(key, log);
+    }
+  }
+
+  const rows: Array<Record<string, string>> = [];
+
+  for (const date of studyDates) {
+    const dateLabel = `${getWeekdayVN(date)} ${formatDateVN(date)}`.trim();
+    for (const member of groupMembers) {
+      const existing = logByKey.get(`${date}::${member.id}`);
+
+      if (isMemberInactiveOnDate(member, date) && !existing) {
+        continue;
+      }
+
+      if (isMemberNotJoinedYet(member, date)) {
+        rows.push({
+          Ngày: dateLabel,
+          'Họ tên': member.fullName,
+          'Điểm danh': 'Chưa tham gia',
+          'Ghi chú sáng': '',
+          Camera: 'Chưa tham gia',
+          'Bài tập': 'Chưa tham gia',
+          'Nhận xét bài': '',
+          'Ghi chú chung': `Tham gia từ ${formatDateVN(member.joinedDate)}`,
+        });
+        continue;
+      }
+
+      rows.push({
+        Ngày: dateLabel,
+        'Họ tên': member.fullName,
+        'Điểm danh': existing?.attendance ?? 'Chưa chấm',
+        'Ghi chú sáng': existing?.morningNote ?? '',
+        Camera: existing?.camera ?? 'Chưa chấm',
+        'Bài tập': existing?.homework ?? 'Chưa chấm',
+        'Nhận xét bài': existing?.homeworkFeedback ?? '',
+        'Ghi chú chung': existing?.generalNote ?? '',
+      });
+    }
+  }
+
+  return rows;
+}
+
+function slugifyVietnamese(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+export function exportPeriodSummaryToExcel(params: {
+  report: LearningPeriodSummaryReport;
+  members: Member[];
+  logs: DailyLog[];
+  cohortName?: string;
+  groupNames?: Record<GroupId, string>;
+  lockedGroupFilter?: GroupId | null;
+}): number {
+  const {
+    report,
+    members,
+    logs,
+    cohortName = 'Nhân Sinh',
+    groupNames,
+    lockedGroupFilter = null,
+  } = params;
+
+  const workbook = XLSX.utils.book_new();
+
+  const summaryRows = buildPeriodSummaryExportRows(
+    report,
+    groupNames,
+    lockedGroupFilter
+  );
+  const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
+  summarySheet['!cols'] = [
+    { wch: 6 },
+    { wch: 13 },
+    { wch: 24 },
+    { wch: 18 },
+    { wch: 12 },
+    { wch: 11 },
+    { wch: 10 },
+    { wch: 16 },
+    { wch: 8 },
+    { wch: 9 },
+    { wch: 9 },
+    { wch: 9 },
+    { wch: 16 },
+    { wch: 9 },
+    { wch: 12 },
+    { wch: 18 },
+    { wch: 10 },
+    { wch: 10 },
+    { wch: 10 },
+    { wch: 22 },
+    { wch: 11 },
+    { wch: 24 },
+    { wch: 46 },
+  ];
+  XLSX.utils.book_append_sheet(workbook, summarySheet, 'Tong_hop_ca_lop');
+
+  const targetGroups = lockedGroupFilter ? [lockedGroupFilter] : GROUPS;
+  for (const groupId of targetGroups) {
+    const groupRows = buildPeriodGroupDetailRows(
+      report.studyDates,
+      groupId,
+      members,
+      logs
+    );
+    const groupSheet = XLSX.utils.json_to_sheet(
+      groupRows.length > 0
+        ? groupRows
+        : [
+            {
+              Ngày: '',
+              'Họ tên': '(Chưa có dữ liệu)',
+              'Điểm danh': '',
+              'Ghi chú sáng': '',
+              Camera: '',
+              'Bài tập': '',
+              'Nhận xét bài': '',
+              'Ghi chú chung': '',
+            },
+          ]
+    );
+    groupSheet['!cols'] = [
+      { wch: 15 },
+      { wch: 24 },
+      { wch: 14 },
+      { wch: 30 },
+      { wch: 12 },
+      { wch: 14 },
+      { wch: 38 },
+      { wch: 30 },
+    ];
+    XLSX.utils.book_append_sheet(
+      workbook,
+      groupSheet,
+      GROUP_SHEET_NAMES[groupId]
+    );
+  }
+
+  const cohortSlug = slugifyVietnamese(cohortName) || 'nhan-sinh';
+  const groupSuffix = lockedGroupFilter
+    ? `-${lockedGroupFilter.toLowerCase()}`
+    : '';
+  const filename = `tong-hop-hoc-tap-${cohortSlug}-${report.periodKey}${groupSuffix}.xlsx`;
+  XLSX.writeFile(workbook, filename);
+
+  return lockedGroupFilter
+    ? report.rows.filter((r) => r.member.group === lockedGroupFilter).length
+    : report.rows.length;
+}
+
+export async function copyPeriodSummaryForGoogleSheets(
+  report: LearningPeriodSummaryReport,
+  groupNames?: Record<GroupId, string>,
+  lockedGroupFilter?: GroupId | null
+): Promise<boolean> {
+  const rows = buildPeriodSummaryExportRows(
+    report,
+    groupNames,
+    lockedGroupFilter
+  );
+  const headers: Array<keyof PeriodSummaryExportRow> = [
+    'STT',
+    'Nhóm',
+    'Họ tên',
+    'Trạng thái',
+    'Buổi đã chấm',
+    'Buổi đủ ĐK',
+    'Đúng giờ',
+    'Tỷ lệ Đúng giờ (%)',
+    'Muộn',
+    'Vắng CP',
+    'Vắng KP',
+    'Mở cam',
+    'Tỷ lệ Mở cam (%)',
+    'Tắt cam',
+    'Bài đúng hạn',
+    'Tỷ lệ Bài đúng hạn (%)',
+    'Bài muộn',
+    'Thiếu bài',
+    'Điểm sáng',
+    'Vinh danh',
+    'Tổng lưu ý',
+    'Kết quả kỳ',
+    'Ghi chú',
+  ];
+
+  const lines = [
+    headers.join('\t'),
+    ...rows.map((row) =>
+      headers.map((header) => sanitizeTsvCell(row[header])).join('\t')
+    ),
+  ];
+
+  return copyTextToClipboard(lines.join('\n'));
+}
+
+export function buildPeriodSummaryZaloText(params: {
+  report: LearningPeriodSummaryReport;
+  cohortName?: string;
+  groupNames?: Record<GroupId, string>;
+  lockedGroupFilter?: GroupId | null;
+}): string {
+  const {
+    report,
+    cohortName = 'Nhân Sinh',
+    groupNames,
+    lockedGroupFilter = null,
+  } = params;
+
+  const agg = lockedGroupFilter
+    ? report.groupAggregates[lockedGroupFilter]
+    : report.classAggregate;
+
+  const scopeLabel = lockedGroupFilter
+    ? `${getGroupDisplayName(lockedGroupFilter, groupNames)} (${agg.memberCount} học viên)`
+    : `Cả lớp (${agg.memberCount} học viên)`;
+
+  const lines: string[] = [
+    `BÁO CÁO TỔNG HỢP HỌC TẬP — ${cohortName.trim().toUpperCase()}`,
+    `Kỳ: ${report.periodTitle}`,
+    `Thời gian: ${report.periodSubtitle}`,
+    `Phạm vi: ${scopeLabel}`,
+    '------------------------------',
+    `1. CHỈ SỐ KỶ LUẬT HỌC TẬP:`,
+    `- Đạt chuẩn trọn kỳ: ${agg.qualifiedMemberCount}/${agg.memberCount} HV (${agg.qualifiedMemberRate}%)`,
+    `- Vào lớp đúng giờ: ${agg.onTimeCount}/${agg.attendanceGradedTotal} lượt (${agg.onTimeRate}%)`,
+    `- Bật camera (khi có mặt): ${agg.cameraOnCount}/${agg.attendedCameraGradedTotal} lượt (${agg.cameraRate}%)`,
+    `- Nộp bài đúng hạn: ${agg.homeworkOnTimeCount}/${agg.homeworkGradedTotal} lượt (${agg.homeworkRate}%)`,
+  ];
+
+  if (!lockedGroupFilter) {
+    lines.push('', '2. TỔNG KẾT 4 NHÓM:');
+    for (const g of GROUPS) {
+      const grpName = getGroupDisplayName(g, groupNames);
+      const ga = report.groupAggregates[g];
+      lines.push(
+        `- ${grpName}: Đạt chuẩn ${ga.qualifiedMemberCount}/${ga.memberCount} (${ga.qualifiedMemberRate}%) | Đúng giờ ${ga.onTimeRate}% | Cam ${ga.cameraRate}% | Bài ${ga.homeworkRate}%`
+      );
+    }
+  }
+
+  if (
+    !lockedGroupFilter &&
+    report.mode === 'month' &&
+    report.monthlyWeekBreakdown.length > 0
+  ) {
+    lines.push('', '3. DIỄN BIẾN QUA CÁC TUẦN TRONG THÁNG:');
+    for (const wb of report.monthlyWeekBreakdown) {
+      lines.push(
+        `- ${wb.weekLabel} (${wb.rangeText}): Đạt chuẩn ${wb.qualifiedCount}/${wb.memberCount} (${wb.qualifiedRate}%) | Đúng giờ ${wb.onTimeRate}% | Bài ${wb.homeworkRate}%`
+      );
+    }
+  }
+
+  const scopedRows = lockedGroupFilter
+    ? report.rows.filter((r) => r.member.group === lockedGroupFilter)
+    : report.rows;
+  const honoredRows = scopedRows.filter((r) => r.approvedHonorCount > 0);
+
+  if (honoredRows.length > 0) {
+    lines.push('', 'VINH DANH HỌC TẬP TRONG KỲ:');
+    for (const r of honoredRows) {
+      const grpName = getGroupDisplayName(r.member.group, groupNames);
+      const weekText = r.honorDetails
+        .filter((h) => h.status === 'approved')
+        .map((h) => h.weekLabel)
+        .join(', ');
+      lines.push(`- ${r.member.fullName} (${grpName}) — ${weekText}`);
+    }
+  }
+
+  return lines.join('\n');
 }

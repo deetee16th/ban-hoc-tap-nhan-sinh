@@ -795,6 +795,128 @@ function mergeRemoteAccounts(rows: AccountRow[]): UserAccount[] {
  *   bao giờ xảy ra lỗi màn hình trắng.
  */
 export class HybridLearningDataService implements ILearningDataService {
+  private logsCache: DailyLog[] | null = null;
+  private logsIndexByKey: Map<string, number> | null = null;
+  private logsStorageTimer: number | null = null;
+  private pendingLogUpserts = new Map<string, DailyLog>();
+  private logNetworkFlushTimer: number | null = null;
+  private recentLocalLogTs = new Map<string, number>();
+  private recentLocalPtTs = new Map<string, number>();
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      const flushNow = () => {
+        if (this.logsStorageTimer !== null && this.logsCache) {
+          window.clearTimeout(this.logsStorageTimer);
+          this.logsStorageTimer = null;
+          writeStorageValue(STORAGE_KEYS.LOGS, this.logsCache);
+        }
+        if (supabase && this.pendingLogUpserts.size > 0) {
+          if (this.logNetworkFlushTimer !== null) {
+            window.clearTimeout(this.logNetworkFlushTimer);
+            this.logNetworkFlushTimer = null;
+          }
+          const batch = Array.from(this.pendingLogUpserts.values());
+          this.pendingLogUpserts.clear();
+          void supabase.from('daily_logs').upsert(batch.map(mapLogToRow), {
+            onConflict: 'log_date,member_id',
+          });
+        }
+      };
+      window.addEventListener('pagehide', flushNow);
+      window.addEventListener('beforeunload', flushNow);
+    }
+  }
+
+  private setLogsCache(logs: DailyLog[]): void {
+    this.logsCache = logs;
+    const idxMap = new Map<string, number>();
+    for (let i = 0; i < logs.length; i++) {
+      const item = logs[i];
+      idxMap.set(`${item.date}::${item.memberId}`, i);
+    }
+    this.logsIndexByKey = idxMap;
+  }
+
+  private ensureLogsCache(): {
+    logs: DailyLog[];
+    indexMap: Map<string, number>;
+  } {
+    if (!this.logsCache || !this.logsIndexByKey) {
+      const loaded = readStorageArray<DailyLog>(
+        STORAGE_KEYS.LOGS,
+        cloneSeedLogs
+      );
+      this.setLogsCache(loaded);
+    }
+    return {
+      logs: this.logsCache!,
+      indexMap: this.logsIndexByKey!,
+    };
+  }
+
+  private overlayPendingLogs(remoteLogs: DailyLog[]): DailyLog[] {
+    if (this.pendingLogUpserts.size === 0) return remoteLogs;
+    const merged = [...remoteLogs];
+    const indexByKey = new Map<string, number>();
+    for (let i = 0; i < merged.length; i++) {
+      indexByKey.set(`${merged[i].date}::${merged[i].memberId}`, i);
+    }
+    for (const [key, pending] of this.pendingLogUpserts.entries()) {
+      const idx = indexByKey.get(key);
+      if (idx !== undefined) {
+        merged[idx] = pending;
+      } else {
+        indexByKey.set(key, merged.length);
+        merged.push(pending);
+      }
+    }
+    return merged;
+  }
+
+  private schedulePersistLogs(logs: DailyLog[]): void {
+    if (typeof window === 'undefined') return;
+    if (this.logsStorageTimer !== null) {
+      window.clearTimeout(this.logsStorageTimer);
+    }
+    this.logsStorageTimer = window.setTimeout(() => {
+      this.logsStorageTimer = null;
+      writeStorageValue(STORAGE_KEYS.LOGS, this.logsCache ?? logs);
+    }, 160);
+  }
+
+  private scheduleFlushPendingLogsToRemote(): void {
+    if (!supabase || typeof window === 'undefined') return;
+    if (this.logNetworkFlushTimer !== null) {
+      window.clearTimeout(this.logNetworkFlushTimer);
+    }
+    this.logNetworkFlushTimer = window.setTimeout(() => {
+      this.logNetworkFlushTimer = null;
+      if (!supabase || this.pendingLogUpserts.size === 0) return;
+
+      const batch = Array.from(this.pendingLogUpserts.values());
+      this.pendingLogUpserts.clear();
+      const now = Date.now();
+      for (const item of batch) {
+        this.recentLocalLogTs.set(`${item.date}::${item.memberId}`, now);
+      }
+
+      void supabase
+        .from('daily_logs')
+        .upsert(batch.map(mapLogToRow), {
+          onConflict: 'log_date,member_id',
+        })
+        .then(({ error }) => {
+          if (error) {
+            console.warn(
+              '[Supabase] Lỗi lưu nhật ký điểm danh:',
+              error.message
+            );
+          }
+        });
+    }, 220);
+  }
+
   isRemoteEnabled(): boolean {
     return isSupabaseConfigured && supabase !== null;
   }
@@ -953,7 +1075,9 @@ export class HybridLearningDataService implements ILearningDataService {
       const weeks = normalizeWeekOrder(
         ((weeksRes.data ?? []) as WeekRow[]).map(mapRowToWeek)
       );
-      const logs = ((logsRes.data ?? []) as DailyLogRow[]).map(mapRowToLog);
+      const rawLogs = ((logsRes.data ?? []) as DailyLogRow[]).map(mapRowToLog);
+      const logs = this.overlayPendingLogs(rawLogs);
+      this.setLogsCache(logs);
 
       const uiSettings = resolvedSettingsRow
         ? mapRowToUiSettings(resolvedSettingsRow, resolvedGameshowUrl)
@@ -1050,6 +1174,10 @@ export class HybridLearningDataService implements ILearningDataService {
 
     const handleStorageEvent = (event: StorageEvent) => {
       if (event.key && event.key.startsWith('nslt_v4_')) {
+        if (event.key === STORAGE_KEYS.LOGS) {
+          this.logsCache = null;
+          this.logsIndexByKey = null;
+        }
         onUpdate(this.loadAll());
       }
     };
@@ -1079,7 +1207,43 @@ export class HybridLearningDataService implements ILearningDataService {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'daily_logs' },
-        triggerRefresh
+        (payload) => {
+          if (
+            (payload.eventType === 'INSERT' ||
+              payload.eventType === 'UPDATE') &&
+            payload.new &&
+            typeof payload.new === 'object'
+          ) {
+            const row = payload.new as DailyLogRow;
+            if (row.log_date && row.member_id) {
+              const key = `${row.log_date}::${row.member_id}`;
+              // Bỏ qua tiếng vọng Realtime của chính thao tác vừa bấm trên máy này để không giật/nháy nút
+              if (
+                this.pendingLogUpserts.has(key) ||
+                Date.now() - (this.recentLocalLogTs.get(key) ?? 0) < 2000
+              ) {
+                return;
+              }
+              // Gộp trực tiếp 1 dòng từ máy cán sự khác trong O(1) thay vì tải lại cả 9 bảng
+              const incoming = mapRowToLog(row);
+              const { logs, indexMap } = this.ensureLogsCache();
+              const nextLogs = [...logs];
+              const existingIdx = indexMap.get(key);
+              if (existingIdx !== undefined) {
+                nextLogs[existingIdx] = incoming;
+                this.logsCache = nextLogs;
+              } else {
+                indexMap.set(key, nextLogs.length);
+                nextLogs.push(incoming);
+                this.logsCache = nextLogs;
+              }
+              this.schedulePersistLogs(nextLogs);
+              onUpdate(this.loadAll());
+              return;
+            }
+          }
+          triggerRefresh();
+        }
       )
       .on(
         'postgres_changes',
@@ -1117,7 +1281,23 @@ export class HybridLearningDataService implements ILearningDataService {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'pt_weekly_records' },
-        triggerRefresh
+        (payload) => {
+          if (
+            (payload.eventType === 'INSERT' ||
+              payload.eventType === 'UPDATE') &&
+            payload.new &&
+            typeof payload.new === 'object'
+          ) {
+            const row = payload.new as PtWeeklyRecordRow;
+            if (row.week_id && row.member_id) {
+              const key = `${row.week_id}::${row.member_id}`;
+              if (Date.now() - (this.recentLocalPtTs.get(key) ?? 0) < 2000) {
+                return;
+              }
+            }
+          }
+          triggerRefresh();
+        }
       )
       .on(
         'postgres_changes',
@@ -1264,6 +1444,12 @@ export class HybridLearningDataService implements ILearningDataService {
     const groupNotes = this.getGroupNotes();
 
     writeStorageValue(STORAGE_KEYS.MEMBERS, nextMembers);
+    this.setLogsCache(nextLogs);
+    for (const key of Array.from(this.pendingLogUpserts.keys())) {
+      if (key.endsWith(`::${memberId}`)) {
+        this.pendingLogUpserts.delete(key);
+      }
+    }
     writeStorageValue(STORAGE_KEYS.LOGS, nextLogs);
     writeStorageValue(STORAGE_KEYS.PT_RECORDS, nextPtRecords);
     writeStorageValue(STORAGE_KEYS.LEARNING_HONORS, nextLearningHonors);
@@ -1335,7 +1521,7 @@ export class HybridLearningDataService implements ILearningDataService {
   }
 
   getLogs(): DailyLog[] {
-    return readStorageArray<DailyLog>(STORAGE_KEYS.LOGS, cloneSeedLogs);
+    return this.ensureLogsCache().logs;
   }
 
   upsertLog(log: DailyLog): DailyLog[] {
@@ -1343,14 +1529,13 @@ export class HybridLearningDataService implements ILearningDataService {
   }
 
   upsertLogsBatch(logsToUpsert: DailyLog[]): DailyLog[] {
-    const current = this.getLogs();
-    const logMap = new Map<string, DailyLog>();
-
-    for (const item of current) {
-      logMap.set(`${item.date}::${item.memberId}`, item);
+    if (logsToUpsert.length === 0) {
+      return this.getLogs();
     }
 
-    const normalizedBatch: DailyLog[] = [];
+    const { logs: current, indexMap } = this.ensureLogsCache();
+    const next = [...current];
+    const now = Date.now();
 
     for (const incoming of logsToUpsert) {
       const key = `${incoming.date}::${incoming.memberId}`;
@@ -1360,24 +1545,26 @@ export class HybridLearningDataService implements ILearningDataService {
         ...incoming,
         id: normalizedId,
       };
-      logMap.set(key, record);
-      normalizedBatch.push(record);
+
+      const existingIdx = indexMap.get(key);
+      if (existingIdx !== undefined) {
+        next[existingIdx] = record;
+      } else {
+        indexMap.set(key, next.length);
+        next.push(record);
+      }
+
+      this.recentLocalLogTs.set(key, now);
+      if (supabase) {
+        this.pendingLogUpserts.set(key, record);
+      }
     }
 
-    const next = Array.from(logMap.values());
-    writeStorageValue(STORAGE_KEYS.LOGS, next);
+    this.logsCache = next;
+    this.schedulePersistLogs(next);
 
-    if (supabase && normalizedBatch.length > 0) {
-      void supabase
-        .from('daily_logs')
-        .upsert(normalizedBatch.map(mapLogToRow), {
-          onConflict: 'log_date,member_id',
-        })
-        .then(({ error }) => {
-          if (error) {
-            console.warn('[Supabase] Lỗi lưu nhật ký điểm danh:', error.message);
-          }
-        });
+    if (supabase) {
+      this.scheduleFlushPendingLogsToRemote();
     }
 
     return next;
@@ -2386,6 +2573,10 @@ export class HybridLearningDataService implements ILearningDataService {
       : [...current, normalized];
 
     writeStorageValue(STORAGE_KEYS.PT_RECORDS, optimistic);
+    this.recentLocalPtTs.set(
+      `${normalized.weekId}::${normalized.memberId}`,
+      Date.now()
+    );
 
     if (supabase) {
       const { data, error } = await supabase

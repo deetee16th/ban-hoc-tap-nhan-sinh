@@ -9,6 +9,7 @@ import { UnifiedAppShell } from './components/layout/UnifiedAppShell';
 import { MemberJourneyModal } from './components/physical/MemberJourneyModal';
 import { PhysicalTrainingModule } from './components/physical/PhysicalTrainingModule';
 import { PtPresentationMode } from './components/physical/PtPresentationMode';
+import { LearningSummaryTab } from './components/summary/LearningSummaryTab';
 import { dataService } from './services/dataService';
 import {
   AccountRole,
@@ -65,6 +66,11 @@ export function App() {
     dataService.getLoggedInAccount()
   );
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const handleOpenLoginModal = useCallback(() => setIsLoginModalOpen(true), []);
+  const handleCloseLoginModal = useCallback(
+    () => setIsLoginModalOpen(false),
+    []
+  );
 
   // Điều hướng 2 phân hệ & các tab con
   const [activeModule, setActiveModule] = useState<AppModule>(() => {
@@ -121,6 +127,22 @@ export function App() {
     };
   }, []);
 
+  // Ẩn mượt màn hình chào Phượng Hoàng (#app-splash) sau khi ứng dụng khởi tạo xong
+  useEffect(() => {
+    const splash = document.getElementById('app-splash');
+    if (!splash) return;
+    const hideTimer = window.setTimeout(() => {
+      splash.classList.add('splash-hidden');
+    }, 420);
+    const removeTimer = window.setTimeout(() => {
+      splash.remove();
+    }, 820);
+    return () => {
+      window.clearTimeout(hideTimer);
+      window.clearTimeout(removeTimer);
+    };
+  }, []);
+
   const handleSelectModule = useCallback((mod: AppModule) => {
     setActiveModule(mod);
     setIsLearningPresentation(false);
@@ -154,6 +176,16 @@ export function App() {
     if (!activeSession) return;
 
     const result = await dataService.verifySessionWithRemote();
+    // Nếu người dùng đã bấm Đăng xuất (hoặc đổi tài khoản khác) trong lúc chờ mạng thì bỏ qua kết quả cũ
+    const sessionAfter = dataService.getAuthSession();
+    if (
+      !sessionAfter ||
+      sessionAfter.username.toLowerCase() !==
+        activeSession.username.toLowerCase()
+    ) {
+      return;
+    }
+
     if (result.passwordChanged) {
       forceLogoutDueToPasswordChange();
     } else if (result.account) {
@@ -458,35 +490,35 @@ export function App() {
     }
   };
 
-  // Ban Học Tập handlers
-  const handleUpsertLog = (nextLog: DailyLog) => {
+  // Ban Học Tập handlers (bọc useCallback ổn định tham chiếu để React.memo chỉ render đúng 1 dòng vừa bấm!)
+  const handleUpsertLog = useCallback((nextLog: DailyLog) => {
     const updatedLogs = dataService.upsertLog(nextLog);
     setLogs(updatedLogs);
-  };
+  }, []);
 
-  const handleUpsertLogsBatch = (batch: DailyLog[]) => {
+  const handleUpsertLogsBatch = useCallback((batch: DailyLog[]) => {
     const updatedLogs = dataService.upsertLogsBatch(batch);
     setLogs(updatedLogs);
-  };
+  }, []);
 
-  const handleSaveMember = (member: Member) => {
+  const handleSaveMember = useCallback((member: Member) => {
     const updatedMembers = dataService.saveMember(member);
     setMembers(updatedMembers);
     setPtRecords(dataService.getPtRecords());
-  };
+  }, []);
 
-  const handleDeleteMember = (memberId: string) => {
+  const handleDeleteMember = useCallback((memberId: string) => {
     const updated = dataService.deleteMember(memberId);
     setMembers(updated.members);
     setLogs(updated.logs);
     setPtRecords(updated.ptRecords);
     setLearningHonors(updated.learningHonors);
-  };
+  }, []);
 
-  const handleSaveWeek = (week: WeekConfig) => {
+  const handleSaveWeek = useCallback((week: WeekConfig) => {
     const updatedWeeks = dataService.saveWeek(week);
     setWeeks(updatedWeeks);
-  };
+  }, []);
 
   const handleUpdateAccountDetails = async (
     accountId: string,
@@ -745,7 +777,7 @@ export function App() {
         authLevel={authLevel}
         lockedGroup={lockedGroup}
         uiSettings={uiSettings}
-        onOpenLogin={() => setIsLoginModalOpen(true)}
+        onOpenLogin={handleOpenLoginModal}
         onLogout={handleLogout}
       >
         {activeModule === 'learning' ? (
@@ -775,6 +807,23 @@ export function App() {
                 onNotify={notify}
               />
             )}
+
+            {activeTab === 'summary' &&
+              Boolean(currentAccount) &&
+              allowedTabs.includes('summary') && (
+                <LearningSummaryTab
+                  members={members}
+                  logs={logs}
+                  weeks={weeks}
+                  learningHonors={learningHonors}
+                  selectedWeek={selectedWeek}
+                  onSelectWeek={setSelectedWeek}
+                  uiSettings={uiSettings}
+                  authLevel={authLevel}
+                  lockedGroup={lockedGroup}
+                  onNotify={notify}
+                />
+              )}
 
             {activeTab === 'checkin' &&
               Boolean(currentAccount) &&
@@ -848,7 +897,7 @@ export function App() {
             onCloseGameshowModal={() => setIsGameshowOpen(false)}
             onClickGameshow={handleClickGameshow}
             onOpenPresentation={handleOpenPtPresentation}
-            onOpenLogin={() => setIsLoginModalOpen(true)}
+            onOpenLogin={handleOpenLoginModal}
             onSelectSubTab={handleSelectPtSubTab}
             onSaveMember={handleSaveMember}
             onDeleteMember={handleDeleteMember}
@@ -871,7 +920,7 @@ export function App() {
 
       <LoginModal
         isOpen={isLoginModalOpen}
-        onClose={() => setIsLoginModalOpen(false)}
+        onClose={handleCloseLoginModal}
         onAuthenticate={handleAuthenticate}
         onLoginSuccess={handleLoginSuccess}
       />

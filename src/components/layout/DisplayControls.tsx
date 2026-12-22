@@ -23,11 +23,11 @@ export const DisplayControls: React.FC<DisplayControlsProps> = ({
   const sizeBtnClass = (active: boolean) => {
     if (isInverted) {
       return active
-        ? 'bg-white text-[#1E5631] font-bold'
-        : 'text-white/80 hover:text-white font-semibold';
+        ? 'bg-white text-[#1B6144] font-bold'
+        : 'text-white/85 hover:text-white font-semibold';
     }
     return active
-      ? 'bg-surface text-slate-900 border border-slate-200 font-bold'
+      ? 'bg-surface text-slate-900 border border-slate-200 font-bold shadow-sm'
       : 'text-slate-600 hover:text-slate-900 border border-transparent font-semibold';
   };
 
@@ -35,10 +35,15 @@ export const DisplayControls: React.FC<DisplayControlsProps> = ({
     ? 'bg-white/10 hover:bg-white/20 border-white/20 text-white'
     : 'bg-surface hover:bg-slate-50 border-slate-200 text-slate-700 hover:text-slate-900';
 
-  const heightClass = compact ? 'h-9 min-h-[36px] tap-compact' : 'h-10';
+  const heightClass = compact ? 'h-8 min-h-[32px] tap-compact' : 'h-10';
+  const sizePadClass = compact ? 'px-2' : 'px-2.5';
 
   return (
-    <div className="inline-flex items-center gap-2 shrink-0">
+    <div
+      className={`inline-flex items-center ${
+        compact ? 'gap-1' : 'gap-2'
+      } shrink-0`}
+    >
       {/* Nút chỉnh cỡ chữ A / A+ dành cho học viên lớn tuổi */}
       <div
         role="group"
@@ -50,7 +55,7 @@ export const DisplayControls: React.FC<DisplayControlsProps> = ({
           onClick={() => setFontScale('normal')}
           aria-pressed={fontScale === 'normal'}
           title="Cỡ chữ gọn tiêu chuẩn"
-          className={`${heightClass} px-2.5 rounded-[9px] text-xs leading-none inline-flex items-center justify-center transition-colors ${sizeBtnClass(
+          className={`${heightClass} ${sizePadClass} rounded-[9px] text-xs leading-none inline-flex items-center justify-center transition-colors ${sizeBtnClass(
             fontScale === 'normal'
           )}`}
         >
@@ -61,7 +66,7 @@ export const DisplayControls: React.FC<DisplayControlsProps> = ({
           onClick={() => setFontScale('large')}
           aria-pressed={fontScale === 'large'}
           title="Cỡ chữ lớn dễ đọc hơn"
-          className={`${heightClass} px-2.5 rounded-[9px] text-sm leading-none inline-flex items-center justify-center transition-colors ${sizeBtnClass(
+          className={`${heightClass} ${sizePadClass} rounded-[9px] text-sm leading-none inline-flex items-center justify-center transition-colors ${sizeBtnClass(
             fontScale === 'large'
           )}`}
         >
@@ -77,7 +82,7 @@ export const DisplayControls: React.FC<DisplayControlsProps> = ({
         aria-pressed={isDark}
         title={isDark ? 'Chuyển sang chế độ Sáng' : 'Chuyển sang chế độ Tối (dịu mắt 5h sáng)'}
         className={`${heightClass} ${
-          compact ? 'px-2.5' : 'px-3'
+          compact ? 'px-2' : 'px-3'
         } rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${themeBtnClass}`}
       >
         {isDark ? (

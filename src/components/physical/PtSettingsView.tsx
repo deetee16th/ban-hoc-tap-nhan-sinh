@@ -33,8 +33,10 @@ export const PtSettingsView: React.FC<PtSettingsViewProps> = ({
   const [cohortName, setCohortName] = useState(uiSettings.cohortName);
   const [gameshowUrl, setGameshowUrl] = useState(uiSettings.gameshowUrl);
   const [savingSettings, setSavingSettings] = useState(false);
+  const isEditingRef = React.useRef(false);
 
   useEffect(() => {
+    if (isEditingRef.current) return;
     setCohortName(uiSettings.cohortName);
     setGameshowUrl(uiSettings.gameshowUrl);
   }, [uiSettings.cohortName, uiSettings.gameshowUrl]);
@@ -75,7 +77,16 @@ export const PtSettingsView: React.FC<PtSettingsViewProps> = ({
           </div>
         </div>
 
-        <form onSubmit={handleSaveSystem} className="space-y-4">
+        <form
+          onSubmit={handleSaveSystem}
+          onFocusCapture={() => {
+            isEditingRef.current = true;
+          }}
+          onBlurCapture={() => {
+            isEditingRef.current = false;
+          }}
+          className="space-y-4"
+        >
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label
@@ -121,7 +132,7 @@ export const PtSettingsView: React.FC<PtSettingsViewProps> = ({
           <button
             type="submit"
             disabled={savingSettings}
-            className="h-10 px-5 rounded-xl bg-[#0F766E] hover:bg-[#0E5F59] disabled:opacity-60 text-white font-bold text-sm inline-flex items-center gap-2"
+            className="h-10 px-5 rounded-xl bg-[#177B82] hover:bg-[#126268] disabled:opacity-60 text-white font-bold text-sm inline-flex items-center gap-2"
           >
             <Check className="w-4 h-4" strokeWidth={1.75} />
             <span>{savingSettings ? 'Đang lưu...' : 'Lưu cài đặt'}</span>
@@ -163,7 +174,7 @@ export const PtSettingsView: React.FC<PtSettingsViewProps> = ({
             aria-checked={uiSettings.showPhysicalPrevHonors}
             onClick={onTogglePhysicalPrevHonors}
             className={`relative inline-flex h-8 w-14 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
-              uiSettings.showPhysicalPrevHonors ? 'bg-[#0F766E]' : 'bg-slate-300'
+              uiSettings.showPhysicalPrevHonors ? 'bg-[#177B82]' : 'bg-slate-300'
             }`}
           >
             <span className="sr-only">

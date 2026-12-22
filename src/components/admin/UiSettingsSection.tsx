@@ -74,15 +74,30 @@ export const UiSettingsSection: React.FC<UiSettingsSectionProps> = ({
   const [groupNames, setGroupNames] = useState<Record<GroupId, string>>({
     ...uiSettings.groupNames,
   });
+  const isEditingRef = React.useRef(false);
 
   useEffect(() => {
+    if (isEditingRef.current) return;
     setAppName(uiSettings.appName);
     setAppSubtitle(uiSettings.appSubtitle);
-    setGroupNames({ ...uiSettings.groupNames });
-  }, [uiSettings]);
+    setGroupNames({
+      G1: uiSettings.groupNames.G1,
+      G2: uiSettings.groupNames.G2,
+      G3: uiSettings.groupNames.G3,
+      G4: uiSettings.groupNames.G4,
+    });
+  }, [
+    uiSettings.appName,
+    uiSettings.appSubtitle,
+    uiSettings.groupNames.G1,
+    uiSettings.groupNames.G2,
+    uiSettings.groupNames.G3,
+    uiSettings.groupNames.G4,
+  ]);
 
   const handleSaveTextConfig = (e: React.FormEvent) => {
     e.preventDefault();
+    isEditingRef.current = false;
     const next: UiSettings = {
       ...uiSettings,
       appName: appName.trim() || DEFAULT_UI_SETTINGS.appName,
@@ -146,7 +161,16 @@ export const UiSettingsSection: React.FC<UiSettingsSectionProps> = ({
       </div>
 
       {/* Form Tên ứng dụng, Mô tả phụ & Tên 4 nhóm */}
-      <form onSubmit={handleSaveTextConfig} className="space-y-4">
+      <form
+        onSubmit={handleSaveTextConfig}
+        onFocusCapture={() => {
+          isEditingRef.current = true;
+        }}
+        onBlurCapture={() => {
+          isEditingRef.current = false;
+        }}
+        className="space-y-4"
+      >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label

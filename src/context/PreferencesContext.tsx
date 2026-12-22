@@ -15,8 +15,8 @@ const LEGACY_THEME_KEY = 'nslt_theme';
 const FONT_SCALE_KEY = 'nslt_font_scale';
 
 const THEME_COLOR: Record<ThemeMode, string> = {
-  light: '#FAF9F6',
-  dark: '#0B1120',
+  light: '#EEF7F3',
+  dark: '#0C1816',
 };
 
 interface PreferencesContextValue {

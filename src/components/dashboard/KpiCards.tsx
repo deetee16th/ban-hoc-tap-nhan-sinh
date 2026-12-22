@@ -42,6 +42,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
         : `${stats.qualifiedRate}%`,
       percent: stats.qualifiedRate,
       icon: Trophy,
+      topBorder: 'border-t-[3px] border-t-emerald-500',
       iconBg: 'bg-emerald-50 text-emerald-700 border-emerald-200',
       valueClass: 'text-emerald-700',
       trackClass: 'bg-emerald-100',
@@ -59,6 +60,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
         : `${stats.onTimeRate}%`,
       percent: stats.onTimeRate,
       icon: Sunrise,
+      topBorder: 'border-t-[3px] border-t-teal-500',
       iconBg: 'bg-teal-50 text-teal-700 border-teal-200',
       valueClass: 'text-teal-700',
       trackClass: 'bg-teal-100',
@@ -76,6 +78,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
         : `${stats.cameraRate}%`,
       percent: stats.cameraRate,
       icon: Video,
+      topBorder: 'border-t-[3px] border-t-sky-500',
       iconBg: 'bg-sky-50 text-sky-700 border-sky-200',
       valueClass: 'text-sky-700',
       trackClass: 'bg-sky-100',
@@ -93,6 +96,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
         : `${stats.homeworkRate}%`,
       percent: stats.homeworkRate,
       icon: BookOpenCheck,
+      topBorder: 'border-t-[3px] border-t-amber-500',
       iconBg: 'bg-amber-50 text-amber-700 border-amber-200',
       valueClass: 'text-amber-700',
       trackClass: 'bg-amber-100',
@@ -116,7 +120,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
         return (
           <div
             key={card.key}
-            className="bg-surface rounded-2xl border border-slate-200 shadow-soft p-3.5 sm:p-4 flex flex-col justify-between min-w-0"
+            className={`bg-surface rounded-2xl border border-slate-200 ${card.topBorder} shadow-soft p-3.5 sm:p-4 flex flex-col justify-between min-w-0`}
           >
             <div>
               <div className="flex items-start justify-between gap-2">

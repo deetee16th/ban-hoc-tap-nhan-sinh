@@ -14,14 +14,14 @@ export const ModuleSwitcher: React.FC<ModuleSwitcherProps> = ({
   compact = false,
 }) => {
   const btnSize = compact
-    ? 'tap-compact h-9 px-3 text-xs'
-    : 'h-10 min-w-[152px] px-4 text-sm';
+    ? 'tap-compact h-9 px-2.5 text-xs min-w-0'
+    : 'h-10 min-w-[130px] xl:min-w-[152px] px-3 xl:px-4 text-xs xl:text-sm';
 
   return (
     <div
       role="tablist"
       aria-label="Chuyển đổi phân hệ Học Tập và Thể Chất"
-      className={`grid grid-cols-2 p-1 rounded-xl border border-slate-200 bg-slate-100 ${
+      className={`grid grid-cols-2 p-1 rounded-xl border border-slate-200 bg-slate-100/90 ${
         compact ? 'w-full' : 'w-auto'
       }`}
     >
@@ -32,7 +32,7 @@ export const ModuleSwitcher: React.FC<ModuleSwitcherProps> = ({
         onClick={() => onSelectModule('learning')}
         className={`${btnSize} rounded-lg font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
           activeModule === 'learning'
-            ? 'bg-[#1E5631] text-white shadow-sm'
+            ? 'bg-gradient-to-r from-[#237A56] to-[#1E8468] text-white shadow-sm'
             : 'text-slate-600 hover:text-slate-900'
         }`}
       >
@@ -47,7 +47,7 @@ export const ModuleSwitcher: React.FC<ModuleSwitcherProps> = ({
         onClick={() => onSelectModule('physical')}
         className={`${btnSize} rounded-lg font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
           activeModule === 'physical'
-            ? 'bg-[#0F766E] text-white shadow-sm'
+            ? 'bg-gradient-to-r from-[#177B82] to-[#1C829C] text-white shadow-sm'
             : 'text-slate-600 hover:text-slate-900'
         }`}
       >

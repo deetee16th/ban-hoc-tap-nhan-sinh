@@ -26,6 +26,7 @@ import {
   getPtWeekDayColumns,
 } from '../../utils/ptAnalytics';
 import { copyTextToClipboard } from '../../utils/zaloReport';
+import { PhoenixLogo } from '../common/PhoenixLogo';
 import { DisplayControls } from '../layout/DisplayControls';
 import {
   getPtStatusPillClass,
@@ -99,36 +100,39 @@ export const PtPresentationMode: React.FC<PtPresentationModeProps> = ({
   return (
     <div className="min-h-screen w-full bg-canvas text-slate-900 px-3 md:px-6 py-4 space-y-5 animate-fade-in">
       {/* Top Presentation Header */}
-      <header className="rounded-2xl bg-[#0F766E] text-white border border-[#0E5F59] px-4 sm:px-6 py-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-        <div className="space-y-1 min-w-0">
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/15 text-[#FEF0D4] text-xs font-bold uppercase tracking-wider">
-            <Presentation className="w-3.5 h-3.5" strokeWidth={1.75} />
-            <span>Trình Chiếu Báo Cáo Zoom • {cohortName || 'Nhân Sinh'}</span>
+      <header className="rounded-2xl bg-gradient-to-r from-[#13656B] via-[#177B82] to-[#1C6CA4] text-white border border-[#126268] shadow-soft px-4 sm:px-6 py-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+          <PhoenixLogo size="lg" />
+          <div className="space-y-1 min-w-0">
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/15 text-[#FEF0D4] text-xs font-bold uppercase tracking-wider">
+              <Presentation className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Trình Chiếu Báo Cáo Zoom • {cohortName || 'Nhân Sinh'}</span>
+            </div>
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight truncate text-white">
+              Tổng Kết Rèn Luyện Thể Chất{' '}
+              {currentWeek ? `— ${currentWeek.title}` : ''}
+            </h1>
+            {currentWeek && (
+              <p className="text-xs sm:text-sm text-white/90 tabular-nums">
+                Chu kỳ: {formatShortDateVN(currentWeek.startDate)} đến{' '}
+                {formatShortDateVN(currentWeek.endDate)} • Tỷ lệ đạt toàn lớp:{' '}
+                <strong>
+                  {summary.classTotal.achievedCount}/
+                  {summary.classTotal.memberCount} (
+                  {summary.classTotal.achievedRate}%)
+                </strong>{' '}
+                • Tổng Chạy:{' '}
+                <strong>{formatKm(summary.classTotal.runKm)} km</strong>
+                {summary.classTotal.bikeKm > 0 && (
+                  <>
+                    {' '}
+                    • Tổng Đạp xe:{' '}
+                    <strong>{formatKm(summary.classTotal.bikeKm)} km</strong>
+                  </>
+                )}
+              </p>
+            )}
           </div>
-          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight truncate text-white">
-            Tổng Kết Rèn Luyện Thể Chất{' '}
-            {currentWeek ? `— ${currentWeek.title}` : ''}
-          </h1>
-          {currentWeek && (
-            <p className="text-xs sm:text-sm text-white/90 tabular-nums">
-              Chu kỳ: {formatShortDateVN(currentWeek.startDate)} đến{' '}
-              {formatShortDateVN(currentWeek.endDate)} • Tỷ lệ đạt toàn lớp:{' '}
-              <strong>
-                {summary.classTotal.achievedCount}/
-                {summary.classTotal.memberCount} (
-                {summary.classTotal.achievedRate}%)
-              </strong>{' '}
-              • Tổng Chạy:{' '}
-              <strong>{formatKm(summary.classTotal.runKm)} km</strong>
-              {summary.classTotal.bikeKm > 0 && (
-                <>
-                  {' '}
-                  • Tổng Đạp xe:{' '}
-                  <strong>{formatKm(summary.classTotal.bikeKm)} km</strong>
-                </>
-              )}
-            </p>
-          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -149,7 +153,7 @@ export const PtPresentationMode: React.FC<PtPresentationModeProps> = ({
           <button
             type="button"
             onClick={() => void handleCopyZalo()}
-            className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white text-[#0F766E] hover:bg-[#F0FAF8] font-bold text-xs sm:text-sm transition-colors"
+            className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white text-[#177B82] hover:bg-[#E8F8F8] font-bold text-xs sm:text-sm transition-colors"
           >
             <ClipboardCopy className="w-4 h-4" strokeWidth={1.75} />
             <span>Copy tóm tắt gửi Zalo</span>
@@ -335,19 +339,23 @@ export const PtPresentationMode: React.FC<PtPresentationModeProps> = ({
 
       {/* Full-width Read-Only Table */}
       <section className="rounded-2xl bg-surface border border-slate-200 overflow-hidden">
-        <div className="w-full overflow-x-auto md:overflow-x-visible">
-          <table className="w-full table-fixed border-collapse text-xs">
+        <div className="w-full overflow-x-auto">
+          <table className="w-full min-w-[996px] table-fixed border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                <th className="py-2.5 px-1.5 w-[38px] text-center">STT</th>
-                <th className="py-2.5 px-2 w-[170px] 2xl:w-[215px] text-left">
+                <th className="py-2.5 px-1 w-[34px] xl:w-[40px] text-center">
+                  STT
+                </th>
+                <th className="py-2.5 px-2 w-[134px] xl:w-[175px] 2xl:w-[215px] text-left">
                   Họ và Tên
                 </th>
-                <th className="py-2.5 px-1 w-[62px] text-center">Mục tiêu</th>
+                <th className="py-2.5 px-1 w-[48px] xl:w-[60px] text-center">
+                  Mục tiêu
+                </th>
                 {dayColumns.map((col) => (
                   <th
                     key={col.key}
-                    className="py-2 px-1 w-[68px] 2xl:w-[76px] text-center leading-tight"
+                    className="py-2 px-0.5 xl:px-1 w-[53px] xl:w-[66px] 2xl:w-[76px] text-center leading-tight"
                   >
                     <div>{col.weekday}</div>
                     <div className="text-[10px] font-medium text-slate-500 tabular-nums">
@@ -355,14 +363,18 @@ export const PtPresentationMode: React.FC<PtPresentationModeProps> = ({
                     </div>
                   </th>
                 ))}
-                <th className="py-2.5 px-2 w-[86px] text-right">Tổng Tuần</th>
-                <th className="py-2.5 px-1.5 w-[108px] text-center">
+                <th className="py-2.5 px-1.5 xl:px-2 w-[68px] xl:w-[84px] text-right">
+                  Tổng Tuần
+                </th>
+                <th className="py-2.5 px-1 xl:px-1.5 w-[90px] xl:w-[106px] text-center">
                   KQ Đánh Giá
                 </th>
-                <th className="py-2.5 px-1.5 w-[116px] text-center">
+                <th className="py-2.5 px-1 xl:px-1.5 w-[96px] xl:w-[114px] text-center">
                   Vinh danh
                 </th>
-                <th className="py-2.5 px-2 text-left">Ghi chú</th>
+                <th className="py-2.5 px-2 w-[155px] xl:w-[195px] 2xl:w-[250px] text-left">
+                  Ghi chú
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">

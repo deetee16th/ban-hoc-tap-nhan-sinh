@@ -172,7 +172,7 @@ export const LearningHonorBoard: React.FC<LearningHonorBoardProps> = ({
               <button
                 type="button"
                 onClick={onOpenHonorManagement}
-                className="h-9 px-3.5 rounded-xl bg-[#1E5631] hover:bg-[#18472A] text-white font-bold text-xs inline-flex items-center gap-1.5 transition-colors"
+                className="h-9 px-3.5 rounded-xl bg-[#237A56] hover:bg-[#1B6144] text-white font-bold text-xs inline-flex items-center gap-1.5 transition-colors"
               >
                 <span>
                   {canApprove

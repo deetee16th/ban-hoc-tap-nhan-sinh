@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Video, VideoOff } from 'lucide-react';
 import {
   ATTENDANCE_OPTIONS,
@@ -46,6 +46,51 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
     generalNote: '',
   };
 
+  const [noteDraft, setNoteDraft] = useState(current.morningNote);
+  const [noteFocused, setNoteFocused] = useState(false);
+  const noteTimerRef = useRef<number | null>(null);
+  const currentRef = useRef<DailyLog>(current);
+  currentRef.current = current;
+  const onChangeLogRef = useRef(onChangeLog);
+  onChangeLogRef.current = onChangeLog;
+
+  // Khi chuyển ngày hoặc học viên: đồng bộ ngay ô nháp
+  useEffect(() => {
+    if (noteTimerRef.current) {
+      window.clearTimeout(noteTimerRef.current);
+      noteTimerRef.current = null;
+    }
+    setNoteDraft(current.morningNote);
+  }, [date, member.id]);
+
+  // Khi nhận cập nhật từ xa (Realtime): chỉ cập nhật nếu người dùng không đang gõ trong ô
+  useEffect(() => {
+    if (!noteFocused) {
+      setNoteDraft(current.morningNote);
+    }
+  }, [current.morningNote, noteFocused]);
+
+  useEffect(() => {
+    return () => {
+      if (noteTimerRef.current) {
+        window.clearTimeout(noteTimerRef.current);
+      }
+    };
+  }, []);
+
+  const flushMorningNote = (val: string) => {
+    if (noteTimerRef.current) {
+      window.clearTimeout(noteTimerRef.current);
+      noteTimerRef.current = null;
+    }
+    if (val !== currentRef.current.morningNote) {
+      onChangeLogRef.current({
+        ...currentRef.current,
+        morningNote: val,
+      });
+    }
+  };
+
   const hasMorningData =
     current.attendance !== 'Chưa chấm' || current.camera !== 'Chưa chấm';
   const morningPerfect = hasMorningData && isLogMorningPerfect(current);
@@ -55,9 +100,14 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
     current.attendance === 'Vắng' ||
     current.attendance === 'Vắng CP' ||
     current.camera === 'Không' ||
+    noteDraft.trim().length > 0 ||
     current.morningNote.trim().length > 0;
 
   const handleAttendanceSelect = (status: AttendanceButtonOption) => {
+    if (noteTimerRef.current) {
+      window.clearTimeout(noteTimerRef.current);
+      noteTimerRef.current = null;
+    }
     let nextCamera = current.camera;
     if (status === 'Vắng' || status === 'Vắng CP') {
       nextCamera = 'Không';
@@ -70,23 +120,32 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
 
     onChangeLog({
       ...current,
+      morningNote: noteDraft,
       attendance: status,
       camera: nextCamera,
     });
   };
 
   const handleCameraSelect = (camera: CameraButtonOption) => {
+    if (noteTimerRef.current) {
+      window.clearTimeout(noteTimerRef.current);
+      noteTimerRef.current = null;
+    }
     onChangeLog({
       ...current,
+      morningNote: noteDraft,
       camera,
     });
   };
 
   const handleMorningNoteChange = (morningNote: string) => {
-    onChangeLog({
-      ...current,
-      morningNote,
-    });
+    setNoteDraft(morningNote);
+    if (noteTimerRef.current) {
+      window.clearTimeout(noteTimerRef.current);
+    }
+    noteTimerRef.current = window.setTimeout(() => {
+      flushMorningNote(morningNote);
+    }, 450);
   };
 
   const statusPill = !hasMorningData ? (
@@ -105,7 +164,7 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
 
   return (
     <article
-      className={`bg-surface rounded-2xl border p-4 sm:px-5 sm:py-4 transition-colors ${
+      className={`w-full min-w-0 bg-surface rounded-2xl border p-3.5 sm:px-5 sm:py-4 transition-colors ${
         !hasMorningData
           ? 'border-slate-200'
           : morningPerfect
@@ -217,7 +276,7 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
 
       {/* Tự động mở ô "Ghi chú buổi sáng" khi chọn Muộn / Vắng / Vắng CP / Không mở cam */}
       {needsMorningNote && (
-        <div className="mt-3 pt-3 border-t border-amber-200/80 animate-fade-in">
+        <div className="mt-3 pt-3 border-t border-amber-200/80">
           <label
             htmlFor={`morning-note-${member.id}`}
             className="block text-xs font-bold text-amber-900 mb-1.5"
@@ -227,7 +286,12 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
           <input
             id={`morning-note-${member.id}`}
             type="text"
-            value={current.morningNote}
+            value={noteDraft}
+            onFocus={() => setNoteFocused(true)}
+            onBlur={() => {
+              setNoteFocused(false);
+              flushMorningNote(noteDraft);
+            }}
             onChange={(e) => handleMorningNoteChange(e.target.value)}
             placeholder="Nhập lý do hoặc số phút muộn, VD: Muộn 5 phút do kẹt xe..."
             className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-amber-50/50 focus:bg-surface border border-amber-200 focus:border-amber-500 text-sm text-slate-900 placeholder:text-slate-400 transition-colors"

@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Calendar, Check, Trash2, X } from 'lucide-react';
 import { PtWeek } from '../../types';
 import { addDaysToIsoDate } from '../../utils/analytics';
@@ -39,9 +40,20 @@ export const PtWeekFormModal: React.FC<PtWeekFormModalProps> = ({
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const lastInitKeyRef = useRef('');
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      lastInitKeyRef.current = '';
+      return;
+    }
+    const initKey =
+      mode === 'edit' && editingWeek ? `edit:${editingWeek.id}` : 'create';
+    if (lastInitKeyRef.current === initKey) return;
+    lastInitKeyRef.current = initKey;
+
     setError('');
     setSubmitting(false);
     setConfirmDelete(false);
@@ -60,7 +72,21 @@ export const PtWeekFormModal: React.FC<PtWeekFormModalProps> = ({
     }
   }, [isOpen, mode, editingWeek, existingWeeks]);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [isOpen]);
+
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const handleSetPlusSixDays = () => {
     if (!startDate) return;
@@ -139,14 +165,20 @@ export const PtWeekFormModal: React.FC<PtWeekFormModalProps> = ({
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/55 dark:bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-[90] bg-black/55 flex items-center justify-center p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pt-week-modal-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="bg-surface border border-slate-200 rounded-2xl shadow-elevated w-full max-w-md p-5 sm:p-6 space-y-4 animate-fade-in">
+      <div
+        className="bg-surface border border-slate-200 rounded-2xl shadow-elevated w-full max-w-md p-5 sm:p-6 space-y-4 my-auto text-slate-900"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Calendar className="w-5 h-5 text-teal-700" strokeWidth={1.75} />
@@ -317,7 +349,7 @@ export const PtWeekFormModal: React.FC<PtWeekFormModalProps> = ({
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0E5F59] disabled:opacity-60 text-white font-bold text-sm"
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#177B82] hover:bg-[#126268] disabled:opacity-60 text-white font-bold text-sm"
             >
               <Check className="w-4 h-4" strokeWidth={1.75} />
               <span>
@@ -331,6 +363,7 @@ export const PtWeekFormModal: React.FC<PtWeekFormModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

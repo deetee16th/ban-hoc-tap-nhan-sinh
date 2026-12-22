@@ -402,7 +402,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
           <button
             type="button"
             onClick={openAddModal}
-            className="h-10 px-4 rounded-xl bg-[#0F766E] hover:bg-[#0E5F59] text-white font-bold text-sm inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+            className="h-10 px-4 rounded-xl bg-[#177B82] hover:bg-[#126268] text-white font-bold text-sm inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
           >
             <Plus className="w-4 h-4" strokeWidth={1.75} />
             <span>Thêm thành viên</span>
@@ -770,7 +770,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                 <button
                   type="button"
                   onClick={onOpenCreateWeek}
-                  className="tap-compact h-9 px-3.5 rounded-xl bg-[#0F766E] hover:bg-[#0E5F59] text-white font-bold text-xs inline-flex items-center gap-1.5"
+                  className="tap-compact h-9 px-3.5 rounded-xl bg-[#177B82] hover:bg-[#126268] text-white font-bold text-xs inline-flex items-center gap-1.5"
                 >
                   <Plus className="w-4 h-4" strokeWidth={1.75} />
                   <span>Tạo tuần mới</span>
@@ -806,7 +806,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                             <div className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
                               <span>{w.title}</span>
                               {isSelected && (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#0F766E] text-white">
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#177B82] text-white">
                                   Đang chọn
                                 </span>
                               )}
@@ -874,7 +874,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleExportExcelForWeek(currentWeek)}
-                    className="w-full h-11 inline-flex items-center justify-center gap-2 px-4 rounded-xl bg-[#0F766E] hover:bg-[#0E5F59] text-white font-bold text-sm transition-colors"
+                    className="w-full h-11 inline-flex items-center justify-center gap-2 px-4 rounded-xl bg-[#177B82] hover:bg-[#126268] text-white font-bold text-sm transition-colors"
                   >
                     <FileSpreadsheet className="w-4 h-4" strokeWidth={1.75} />
                     <span>Xuất Excel {currentWeek.title} (.xlsx)</span>
@@ -970,7 +970,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                         type="button"
                         disabled={uploadingAvatar}
                         onClick={() => fileInputRef.current?.click()}
-                        className="tap-compact h-8 px-2.5 rounded-lg bg-[#0F766E] hover:bg-[#0E5F59] text-white font-bold text-xs inline-flex items-center gap-1"
+                        className="tap-compact h-8 px-2.5 rounded-lg bg-[#177B82] hover:bg-[#126268] text-white font-bold text-xs inline-flex items-center gap-1"
                       >
                         <Upload className="w-3.5 h-3.5" strokeWidth={1.75} />
                         <span>
@@ -1155,7 +1155,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                         onClick={() => setIsActiveInput(true)}
                         className={`h-11 rounded-xl border text-xs font-bold ${
                           isActiveInput
-                            ? 'bg-[#0F766E] border-[#0F766E] text-white'
+                            ? 'bg-[#177B82] border-[#177B82] text-white'
                             : 'bg-slate-50 border-slate-200 text-slate-700'
                         }`}
                       >
@@ -1192,7 +1192,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0E5F59] text-white font-bold text-sm"
+                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#177B82] hover:bg-[#126268] text-white font-bold text-sm"
                   >
                     <Check className="w-4 h-4" strokeWidth={1.75} />
                     <span>

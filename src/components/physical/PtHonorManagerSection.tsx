@@ -163,7 +163,7 @@ const PtHonorReviewRow: React.FC<PtHonorRowProps> = React.memo(
                   {groupLabel}
                 </span>
                 {status === 'pending' && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#0F766E] text-white">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#177B82] text-white">
                     Chờ BTC duyệt
                   </span>
                 )}
@@ -221,7 +221,7 @@ const PtHonorReviewRow: React.FC<PtHonorRowProps> = React.memo(
                 }}
                 placeholder="Ghi chú / lý do vinh danh tuần..."
                 aria-label={`Ghi chú vinh danh ${member.fullName}`}
-                className="w-full h-9 px-3 rounded-xl bg-surface border border-slate-200 focus:border-[#0F766E] text-xs text-slate-900 placeholder:text-slate-400"
+                className="w-full h-9 px-3 rounded-xl bg-surface border border-slate-200 focus:border-[#177B82] text-xs text-slate-900 placeholder:text-slate-400"
               />
             ) : (
               <p className="text-xs text-slate-700 whitespace-normal break-words">
@@ -341,7 +341,7 @@ const PtHonorReviewRow: React.FC<PtHonorRowProps> = React.memo(
                   onClick={() =>
                     onCommitAction(member, record, 'pending', noteDraft.trim())
                   }
-                  className="tap-compact h-9 px-3.5 rounded-xl bg-[#0F766E] hover:bg-[#0E5F59] text-white font-bold text-xs inline-flex items-center gap-1.5"
+                  className="tap-compact h-9 px-3.5 rounded-xl bg-[#177B82] hover:bg-[#126268] text-white font-bold text-xs inline-flex items-center gap-1.5"
                 >
                   <Sparkles className="w-3.5 h-3.5" strokeWidth={1.75} />
                   <span>
@@ -615,7 +615,7 @@ export const PtHonorManagerSection: React.FC<PtHonorManagerSectionProps> = ({
                   : 'Duyệt Đề Xuất Vinh Danh Thể Chất'}
               </h2>
               {counts.pending > 0 && (
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#0F766E] text-white tabular-nums">
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#177B82] text-white tabular-nums">
                   {counts.pending} chờ duyệt
                 </span>
               )}
@@ -694,7 +694,7 @@ export const PtHonorManagerSection: React.FC<PtHonorManagerSectionProps> = ({
                     onClick={() => setReviewFilter(tab.id)}
                     className={`tap-compact h-8 px-3 rounded-xl border text-xs font-bold tabular-nums transition-colors ${
                       active
-                        ? 'bg-[#0F766E] border-[#0F766E] text-white'
+                        ? 'bg-[#177B82] border-[#177B82] text-white'
                         : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
                     }`}
                   >

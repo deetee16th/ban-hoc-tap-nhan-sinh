@@ -21,10 +21,10 @@ export function getAllowedTabs(
     return ['dashboard'];
   }
   if (level === 'admin' || level === 'banhoctap') {
-    return ['dashboard', 'checkin', 'insights', 'admin'];
+    return ['dashboard', 'summary', 'checkin', 'insights', 'admin'];
   }
-  // Tài khoản nhóm (nhom1-nhom4) mở Báo Cáo Tuần, Sổ Theo Dõi Ngày và Quản Lý Lớp (chỉ mục Đề xuất vinh danh nhóm mình)
-  return ['dashboard', 'checkin', 'admin'];
+  // Tài khoản nhóm (nhom1-nhom4) mở Báo Cáo Tuần, Tổng Hợp (khóa danh sách cá nhân theo nhóm phụ trách), Sổ Theo Dõi Ngày và Quản Lý Lớp
+  return ['dashboard', 'summary', 'checkin', 'admin'];
 }
 
 export function canManageAccounts(level: AuthLevel): boolean {

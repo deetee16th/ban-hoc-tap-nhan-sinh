@@ -155,7 +155,7 @@ export const MemberJourneyModal: React.FC<MemberJourneyModalProps> = ({
             </span>
             <div className="flex items-center gap-3">
               <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-sm bg-[#0F766E] inline-block" />
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#177B82] inline-block" />
                 Chạy/Đi bộ
               </span>
               <span className="inline-flex items-center gap-1">
@@ -217,7 +217,7 @@ export const MemberJourneyModal: React.FC<MemberJourneyModalProps> = ({
                       <div className="h-3 w-full rounded-full bg-slate-200 overflow-hidden flex">
                         {entry.runKm > 0 && (
                           <div
-                            className="h-full bg-[#0F766E] transition-all"
+                            className="h-full bg-[#177B82] transition-all"
                             style={{ width: `${Math.max(runPct, 3)}%` }}
                             title={`Chạy/Đi bộ: ${formatKm(entry.runKm)} km`}
                           />

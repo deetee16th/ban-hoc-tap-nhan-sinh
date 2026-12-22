@@ -46,6 +46,9 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [error, setError] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastInitKeyRef = useRef('');
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -55,7 +58,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKey, true);
@@ -63,10 +66,17 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKey, true);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      lastInitKeyRef.current = '';
+      return;
+    }
+    const initKey = editingMember ? `edit:${editingMember.id}` : 'create';
+    if (lastInitKeyRef.current === initKey) return;
+    lastInitKeyRef.current = initKey;
+
     if (editingMember) {
       setFullName(editingMember.fullName);
       setStt(editingMember.stt);
@@ -231,7 +241,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   type="button"
                   disabled={uploadingAvatar}
                   onClick={() => fileInputRef.current?.click()}
-                  className="tap-compact h-8 px-2.5 rounded-lg bg-[#1E5631] hover:bg-[#18472A] text-white font-bold text-xs inline-flex items-center gap-1"
+                  className="tap-compact h-8 px-2.5 rounded-lg bg-[#237A56] hover:bg-[#1B6144] text-white font-bold text-xs inline-flex items-center gap-1"
                 >
                   <Upload className="w-3.5 h-3.5" strokeWidth={1.75} />
                   <span>{uploadingAvatar ? 'Đang tải...' : 'Tải ảnh'}</span>

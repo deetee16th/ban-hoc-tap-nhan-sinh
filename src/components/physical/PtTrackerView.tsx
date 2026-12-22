@@ -167,7 +167,7 @@ const NoteInputCell: React.FC<{
       }}
       placeholder="Thêm ghi chú..."
       aria-label="Ghi chú tuần"
-      className="w-full min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-50 focus:bg-surface border border-slate-200 focus:border-[#0F766E] text-xs text-slate-900 placeholder:text-slate-400"
+      className="w-full min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-50 focus:bg-surface border border-slate-200 focus:border-[#177B82] text-xs text-slate-900 placeholder:text-slate-400"
     />
   );
 });
@@ -267,7 +267,7 @@ const QuickDayRowInput: React.FC<{
         }}
         placeholder="0"
         aria-label="Nhập số km trong ngày"
-        className={`w-16 h-10 px-2 rounded-xl border text-center text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F766E] ${
+        className={`w-16 h-10 px-2 rounded-xl border text-center text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#177B82] ${
           isBike
             ? 'bg-sky-50 border-sky-300 text-sky-900'
             : 'bg-slate-50 border-slate-200 text-slate-900'
@@ -694,7 +694,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
               : 'w-full px-2 py-1 text-[11px]'
           } tap-compact inline-flex items-center justify-center gap-1 rounded-lg border font-bold transition-colors ${
             isPending
-              ? 'bg-[#0F766E] border-[#0F766E] text-white'
+              ? 'bg-[#177B82] border-[#177B82] text-white'
               : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-teal-500'
           }`}
         >
@@ -706,7 +706,13 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
               strokeWidth={1.75}
             />
           )}
-          <span>{isPending ? 'Đã đề xuất' : 'Đề xuất vinh danh'}</span>
+          <span>
+            {isPending
+              ? 'Đã đề xuất'
+              : isMobileCard
+                ? 'Đề xuất vinh danh'
+                : 'Đề xuất'}
+          </span>
         </button>
       );
     }
@@ -766,7 +772,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
   );
 
   return (
-    <div className="space-y-3.5">
+    <div className="w-full max-w-full min-w-0 space-y-3.5">
       {/* Banner Vinh Danh Tuần Trước (Ban Thể Chất — Admin & BTC được quyền ẩn/hiện) */}
       <PrevWeekHonorBanner
         division="physical"
@@ -818,7 +824,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
           <button
             type="button"
             onClick={onOpenLogin}
-            className="tap-compact inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0E5F59] text-white font-bold text-xs shrink-0"
+            className="tap-compact inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#177B82] hover:bg-[#126268] text-white font-bold text-xs shrink-0"
           >
             <KeyRound className="w-3.5 h-3.5" strokeWidth={1.75} />
             <span>Đăng nhập để nhập KM</span>
@@ -826,11 +832,11 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
         </div>
       )}
       {/* Top Toolbar: Week Selector + Quiet Auto-save Indicator + Actions */}
-      <section className="rounded-2xl bg-surface border border-slate-200 p-3.5 sm:p-4 space-y-3.5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <section className="w-full min-w-0 rounded-2xl bg-surface border border-slate-200 shadow-soft p-3 sm:p-4 space-y-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0">
           {/* Week Selector + Live Auto-save status */}
-          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-teal-700">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 w-full lg:w-auto">
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-teal-700 shrink-0">
               <Calendar className="w-4 h-4 shrink-0" strokeWidth={1.75} />
               <span className="hidden sm:inline">Tuần:</span>
             </div>
@@ -839,7 +845,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
               value={currentWeek?.id ?? ''}
               onChange={(e) => onSelectWeek(e.target.value)}
               disabled={orderedWeeks.length === 0}
-              className="flex-1 sm:flex-initial min-w-0 max-w-full h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-900 tabular-nums"
+              className="flex-1 sm:flex-initial min-w-0 w-full sm:w-auto max-w-full h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-900 tabular-nums truncate"
             >
               {orderedWeeks.length === 0 ? (
                 <option value="">Chưa có tuần nào</option>
@@ -874,7 +880,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenCreateWeek}
-                className="h-10 px-3.5 rounded-xl bg-[#0F766E] hover:bg-[#0E5F59] text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors"
+                className="h-10 px-3.5 rounded-xl bg-[#177B82] hover:bg-[#126268] text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors"
               >
                 <Plus className="w-4 h-4" strokeWidth={1.75} />
                 <span>Tuần mới</span>
@@ -882,7 +888,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
 
               {/* Desktop inline actions */}
               {currentWeek && (
-                <div className="hidden md:flex items-center gap-2">
+                <div className="hidden lg:flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => onOpenEditWeek(currentWeek)}
@@ -939,9 +945,9 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                 </div>
               )}
 
-              {/* Mobile compact Actions dropdown (< 768px) */}
+              {/* Mobile & Tablet Portrait compact Actions dropdown (< 1024px) */}
               {currentWeek && (
-                <div className="relative md:hidden" ref={actionsMenuRef}>
+                <div className="relative lg:hidden" ref={actionsMenuRef}>
                   <button
                     type="button"
                     onClick={() => setMobileActionsOpen((prev) => !prev)}
@@ -1134,13 +1140,13 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
               </button>
             )}
 
-            {/* Mobile View / Entry Mode Toggle */}
+            {/* Mobile & iPad Portrait View / Entry Mode Toggle (< 1024px) */}
             {canEditAnyGroup && (
-              <div className="md:hidden grid grid-cols-2 p-0.5 rounded-xl border border-slate-200 bg-slate-100 w-full sm:w-auto">
+              <div className="lg:hidden grid grid-cols-2 p-0.5 rounded-xl border border-slate-200 bg-slate-100 w-full sm:w-auto min-w-0">
                 <button
                   type="button"
                   onClick={() => setMobileMode('member')}
-                  className={`h-9 px-2.5 rounded-lg text-xs font-bold transition-colors ${
+                  className={`min-w-0 h-9 px-2.5 rounded-lg text-xs font-bold truncate transition-colors ${
                     mobileMode === 'member'
                       ? 'bg-surface text-teal-800 border border-slate-200'
                       : 'text-slate-600'
@@ -1151,9 +1157,9 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setMobileMode('quick_day')}
-                  className={`h-9 px-2.5 rounded-lg text-xs font-bold transition-colors ${
+                  className={`min-w-0 h-9 px-2.5 rounded-lg text-xs font-bold truncate transition-colors ${
                     mobileMode === 'quick_day'
-                      ? 'bg-[#0F766E] text-white'
+                      ? 'bg-[#177B82] text-white'
                       : 'text-slate-600'
                   }`}
                 >
@@ -1165,15 +1171,15 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
         </div>
       </section>
 
-      {/* Sticky 5-Button Group Filter Bar (Nền đặc, không dùng backdrop-blur để giữ FPS ổn định khi cuộn) */}
-      <div className="sticky top-[6.75rem] lg:top-[7rem] z-20 bg-canvas py-2 -mx-1 px-1 border-b border-slate-200">
-        <div className="grid grid-cols-5 gap-1 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
+      {/* Sticky 5-Button Group Filter Bar (Nền đặc, min-w-0 chống tràn viền trên mọi điện thoại) */}
+      <div className="sticky top-[6.5rem] lg:top-[7rem] z-20 w-full min-w-0 bg-canvas py-2 border-b border-slate-200">
+        <div className="grid grid-cols-5 gap-1 sm:flex sm:flex-wrap sm:items-center sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setGroupFilter('ALL')}
-            className={`tap-compact h-9 sm:h-10 px-1 sm:px-4 rounded-xl border text-[11px] sm:text-xs font-bold truncate transition-colors ${
+            className={`tap-compact min-w-0 h-9 sm:h-10 px-1 sm:px-4 rounded-xl border text-[11px] sm:text-xs font-bold truncate transition-colors ${
               groupFilter === 'ALL'
-                ? 'bg-[#0F766E] border-[#0F766E] text-white'
+                ? 'bg-[#177B82] border-[#177B82] text-white'
                 : 'bg-surface border-slate-200 text-slate-700 hover:bg-slate-50'
             }`}
           >
@@ -1188,9 +1194,9 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                 key={g}
                 type="button"
                 onClick={() => setGroupFilter(g)}
-                className={`tap-compact h-9 sm:h-10 px-1 sm:px-4 rounded-xl border text-[11px] sm:text-xs font-bold truncate transition-colors ${
+                className={`tap-compact min-w-0 h-9 sm:h-10 px-1 sm:px-4 rounded-xl border text-[11px] sm:text-xs font-bold truncate transition-colors ${
                   active
-                    ? 'bg-[#0F766E] border-[#0F766E] text-white'
+                    ? 'bg-[#177B82] border-[#177B82] text-white'
                     : 'bg-surface border-slate-200 text-slate-700 hover:bg-slate-50'
                 }`}
               >
@@ -1212,7 +1218,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
           <button
             type="button"
             onClick={() => setGroupFilter(lockedGroup)}
-            className="tap-compact px-3 py-1 rounded-lg bg-[#0F766E] text-white font-bold"
+            className="tap-compact px-3 py-1 rounded-lg bg-[#177B82] text-white font-bold"
           >
             Về {getGroupDisplayName(lockedGroup, groupNames)} để nhập liệu
           </button>
@@ -1237,26 +1243,30 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
         </div>
       ) : (
         <>
-          {/* DESKTOP FULL-WIDTH 14-COLUMN TABLE (Zero horizontal scroll >= 1366px) */}
-          <section className="hidden md:block rounded-2xl bg-surface border border-slate-200 overflow-visible">
-            <table className="w-full table-fixed border-collapse text-xs">
+          {/* DESKTOP & IPAD LANDSCAPE/PRO 14-COLUMN TABLE (>= 1024px, cột Ghi chú có độ rộng chuẩn không bao giờ bị ép bẹp) */}
+          <section className="hidden lg:block w-full min-w-0 rounded-2xl bg-surface border border-slate-200 shadow-soft overflow-x-auto">
+            <table className="w-full min-w-[996px] table-fixed border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                  <th className="py-2.5 px-1.5 w-[38px] text-center">STT</th>
-                  <th className="py-2.5 px-2 w-[170px] 2xl:w-[215px] text-left">
+                  <th className="py-2.5 px-1 w-[34px] xl:w-[40px] text-center">
+                    STT
+                  </th>
+                  <th className="py-2.5 px-2 w-[134px] xl:w-[175px] 2xl:w-[215px] text-left">
                     Họ và Tên
                   </th>
-                  <th className="py-2.5 px-1 w-[62px] text-center">Mục tiêu</th>
+                  <th className="py-2.5 px-1 w-[48px] xl:w-[60px] text-center">
+                    Mục tiêu
+                  </th>
                   {dayColumns.map((col) => {
                     const isToday = col.date === todayIso;
                     return (
                       <th
                         key={col.key}
-                        className={`py-2 px-1 w-[68px] 2xl:w-[76px] text-center leading-tight ${
+                        className={`py-2 px-0.5 xl:px-1 w-[53px] xl:w-[66px] 2xl:w-[76px] text-center leading-tight ${
                           isToday ? 'bg-teal-50 text-teal-800' : ''
                         }`}
                       >
-                        <div className="inline-flex items-center gap-1">
+                        <div className="inline-flex items-center gap-0.5">
                           <span>{col.weekday}</span>
                           {isToday && (
                             <span
@@ -1271,14 +1281,18 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                       </th>
                     );
                   })}
-                  <th className="py-2.5 px-2 w-[86px] text-right">Tổng Tuần</th>
-                  <th className="py-2.5 px-1.5 w-[108px] text-center">
+                  <th className="py-2.5 px-1.5 xl:px-2 w-[68px] xl:w-[84px] text-right">
+                    Tổng Tuần
+                  </th>
+                  <th className="py-2.5 px-1 xl:px-1.5 w-[90px] xl:w-[106px] text-center">
                     KQ Đánh Giá
                   </th>
-                  <th className="py-2.5 px-1.5 w-[116px] text-center">
+                  <th className="py-2.5 px-1 xl:px-1.5 w-[96px] xl:w-[114px] text-center">
                     Vinh danh
                   </th>
-                  <th className="py-2.5 px-2 text-left">Ghi chú</th>
+                  <th className="py-2.5 px-2 w-[155px] xl:w-[195px] 2xl:w-[250px] text-left">
+                    Ghi chú
+                  </th>
                 </tr>
               </thead>
 
@@ -1519,13 +1533,13 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
             </table>
           </section>
 
-          {/* MOBILE VIEW (< 768px, zero horizontal overflow) */}
-          <section className="md:hidden space-y-3">
+          {/* MOBILE & IPAD PORTRAIT VIEW (< 1024px: 1 cột trên Điện thoại, lưới 2 cột rộng rãi trên iPad) */}
+          <section className="lg:hidden w-full min-w-0 space-y-3">
             {canEditAnyGroup && mobileMode === 'quick_day' ? (
-              <div className="space-y-3">
+              <div className="space-y-3 min-w-0">
                 {/* Chọn 1 ngày T6 -> T5 */}
-                <div className="rounded-2xl bg-surface border border-slate-200 p-3 space-y-2">
-                  <div className="flex items-center justify-between text-xs">
+                <div className="rounded-2xl bg-surface border border-slate-200 p-3 space-y-2 min-w-0">
+                  <div className="flex items-center justify-between text-xs gap-2">
                     <span className="font-bold uppercase tracking-wider text-slate-500">
                       Chọn ngày nhập nhanh
                     </span>
@@ -1533,7 +1547,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                       Tự động lưu tức thì
                     </span>
                   </div>
-                  <div className="grid grid-cols-7 gap-1">
+                  <div className="grid grid-cols-7 gap-1 min-w-0">
                     {dayColumns.map((col) => {
                       const active = quickDayKey === col.key;
                       const isToday = col.date === todayIso;
@@ -1542,9 +1556,9 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                           key={col.key}
                           type="button"
                           onClick={() => setQuickDayKey(col.key)}
-                          className={`tap-compact py-1.5 px-1 rounded-xl border text-center leading-tight transition-colors ${
+                          className={`tap-compact min-w-0 py-1.5 px-0.5 rounded-xl border text-center leading-tight transition-colors ${
                             active
-                              ? 'bg-[#0F766E] border-[#0F766E] text-white'
+                              ? 'bg-[#177B82] border-[#177B82] text-white'
                               : isToday
                                 ? 'bg-teal-50 border-teal-300 text-teal-900'
                                 : 'bg-slate-50 border-slate-200 text-slate-700'
@@ -1553,7 +1567,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                           <div className="text-[11px] font-bold">
                             {col.weekday}
                           </div>
-                          <div className="text-[10px] opacity-85 tabular-nums">
+                          <div className="text-[9.5px] sm:text-[10px] opacity-85 tabular-nums truncate">
                             {col.shortDate}
                           </div>
                         </button>
@@ -1562,10 +1576,10 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                   </div>
                 </div>
 
-                {/* Danh sách 1 hàng / thành viên cho ngày đã chọn */}
-                <div className="space-y-2">
+                {/* Danh sách 1 hàng / thành viên (1 cột Mobile, 2 cột iPad) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 min-w-0">
                   {filteredRows.length === 0 ? (
-                    <div className="rounded-2xl bg-surface border border-slate-200 p-6 text-center text-sm text-slate-500">
+                    <div className="md:col-span-2 rounded-2xl bg-surface border border-slate-200 p-6 text-center text-sm text-slate-500">
                       Không tìm thấy học viên phù hợp.
                     </div>
                   ) : (
@@ -1623,213 +1637,226 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                 </div>
               </div>
             ) : (
-              /* Mobile Mode: Xem theo Thành viên (Card View) */
-              <div className="space-y-3">
+              /* Mobile & iPad Portrait Mode: Xem theo Thành viên (1 cột trên Điện thoại, 2 cột trên iPad) */
+              <div className="space-y-3 min-w-0">
                 {filteredRows.length === 0 ? (
                   <div className="rounded-2xl bg-surface border border-slate-200 p-6 text-center text-sm text-slate-500">
                     Không tìm thấy học viên phù hợp.
                   </div>
                 ) : (
-                  filteredRows.map((row) => {
-                    const rowEditable = canEditPtRow(
-                      authLevel,
-                      lockedGroup,
-                      row.member.group
-                    );
-                    return (
-                      <article
-                        key={row.record.id}
-                        className={`rounded-2xl bg-surface border border-slate-200 ${PT_GROUP_LEFT_BORDER[row.member.group]} p-3.5 space-y-3`}
-                      >
-                        {/* Header Card */}
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 tabular-nums">
-                                #{row.member.stt}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => onSelectMember(row.member)}
-                                className="text-base font-extrabold text-slate-900 hover:text-teal-700 underline decoration-slate-300 underline-offset-4 truncate text-left"
-                              >
-                                {row.member.fullName}
-                              </button>
-                            </div>
-                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-                              <span
-                                className={`px-2 py-0.5 rounded-full font-bold border ${PT_GROUP_PILL[row.member.group]}`}
-                              >
-                                {getGroupDisplayName(
-                                  row.member.group,
-                                  groupNames
-                                )}
-                              </span>
-                              {row.member.finalGoal && (
-                                <span className="px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-700 tabular-nums">
-                                  Mục tiêu: {row.member.finalGoal}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
+                    {filteredRows.map((row) => {
+                      const rowEditable = canEditPtRow(
+                        authLevel,
+                        lockedGroup,
+                        row.member.group
+                      );
+                      return (
+                        <article
+                          key={row.record.id}
+                          className={`w-full min-w-0 rounded-2xl bg-surface border border-slate-200 shadow-soft ${PT_GROUP_LEFT_BORDER[row.member.group]} p-3.5 space-y-3`}
+                        >
+                          {/* Header Card */}
+                          <div className="flex items-start justify-between gap-2 min-w-0">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 tabular-nums shrink-0">
+                                  #{row.member.stt}
                                 </span>
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectMember(row.member)}
+                                  className="min-w-0 text-base font-extrabold text-slate-900 hover:text-teal-700 underline decoration-slate-300 underline-offset-4 truncate text-left"
+                                >
+                                  {row.member.fullName}
+                                </button>
+                              </div>
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full font-bold border ${PT_GROUP_PILL[row.member.group]}`}
+                                >
+                                  {getGroupDisplayName(
+                                    row.member.group,
+                                    groupNames
+                                  )}
+                                </span>
+                                {row.member.finalGoal && (
+                                  <span className="px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-700 tabular-nums">
+                                    Mục tiêu: {row.member.finalGoal}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="text-right shrink-0 tabular-nums">
+                              <div className="text-base font-extrabold text-teal-700">
+                                {formatKm(row.runKm)} km
+                              </div>
+                              {row.bikeKm > 0 && (
+                                <div className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-700">
+                                  <Bike className="w-3 h-3" strokeWidth={1.75} />
+                                  <span>+{formatKm(row.bikeKm)} km</span>
+                                </div>
                               )}
                             </div>
                           </div>
 
-                          <div className="text-right shrink-0 tabular-nums">
-                            <div className="text-base font-extrabold text-teal-700">
-                              {formatKm(row.runKm)} km
-                            </div>
-                            {row.bikeKm > 0 && (
-                              <div className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-700">
-                                <Bike className="w-3 h-3" strokeWidth={1.75} />
-                                <span>+{formatKm(row.bikeKm)} km</span>
+                          {/* 7-Day Grid */}
+                          <div className="grid grid-cols-4 gap-1.5 min-w-0">
+                            {dayColumns.map((col) => (
+                              <div key={col.key} className="space-y-1 min-w-0">
+                                <div
+                                  className={`text-[10px] font-bold text-center tabular-nums truncate ${
+                                    col.date === todayIso
+                                      ? 'text-teal-700'
+                                      : 'text-slate-500'
+                                  }`}
+                                >
+                                  {col.weekday} {col.shortDate}
+                                </div>
+                                <PtDayKmCell
+                                  dayKey={col.key}
+                                  entry={row.record.dailyLogs[col.key]}
+                                  canEdit={rowEditable}
+                                  isToday={col.date === todayIso}
+                                  compact
+                                  onReadOnlyClick={handleReadOnlyCellNudge}
+                                  onCommit={(nextEntry) =>
+                                    handleUpdateDay(
+                                      row.record,
+                                      col.key,
+                                      nextEntry
+                                    )
+                                  }
+                                />
                               </div>
-                            )}
+                            ))}
                           </div>
-                        </div>
 
-                        {/* 7-Day Grid */}
-                        <div className="grid grid-cols-4 gap-1.5">
-                          {dayColumns.map((col) => (
-                            <div key={col.key} className="space-y-1">
-                              <div
-                                className={`text-[10px] font-bold text-center tabular-nums ${
-                                  col.date === todayIso
-                                    ? 'text-teal-700'
-                                    : 'text-slate-500'
-                                }`}
-                              >
-                                {col.weekday} {col.shortDate}
-                              </div>
-                              <PtDayKmCell
-                                entry={row.record.dailyLogs[col.key]}
-                                canEdit={rowEditable}
-                                isToday={col.date === todayIso}
-                                compact
-                                onReadOnlyClick={handleReadOnlyCellNudge}
-                                onCommit={(nextEntry) =>
-                                  handleUpdateDay(row.record, col.key, nextEntry)
-                                }
-                              />
-                            </div>
-                          ))}
-                        </div>
-
-                        {/* Evaluation Status (1-tap quick pills on Mobile!) + Note */}
-                        <div className="space-y-2 pt-1">
-                          {rowEditable ? (
-                            <div className="space-y-1.5">
-                              <span className="text-xs font-bold text-slate-600">
-                                KQ Đánh Giá:
-                              </span>
-                              <div className="grid grid-cols-3 gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleUpdateStatus(row.record, 'Đạt')
-                                  }
-                                  className={`tap-compact h-9 rounded-xl border text-xs font-bold ${
-                                    row.record.status === 'Đạt'
-                                      ? 'bg-[#0F766E] border-[#0F766E] text-white'
-                                      : 'bg-slate-50 border-slate-200 text-slate-700'
-                                  }`}
-                                >
-                                  Đạt
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleUpdateStatus(row.record, 'Chưa đạt')
-                                  }
-                                  className={`tap-compact h-9 rounded-xl border text-xs font-bold ${
-                                    row.record.status === 'Chưa đạt'
-                                      ? 'bg-[#B53649] border-[#B53649] text-white'
-                                      : 'bg-slate-50 border-slate-200 text-slate-700'
-                                  }`}
-                                >
-                                  Chưa đạt
-                                </button>
-                                <select
-                                  aria-label={`Lý do khác ${row.member.fullName}`}
-                                  value={
-                                    row.record.status === 'Xin phép' ||
-                                    row.record.status === 'Bệnh' ||
-                                    row.record.status === 'Chấn thương'
-                                      ? row.record.status
-                                      : ''
-                                  }
-                                  onChange={(e) => {
-                                    if (e.target.value) {
+                          {/* Evaluation Status (1-tap quick pills on Mobile/iPad!) + Note */}
+                          <div className="space-y-2 pt-1 min-w-0">
+                            {rowEditable ? (
+                              <div className="space-y-1.5 min-w-0">
+                                <span className="text-xs font-bold text-slate-600">
+                                  KQ Đánh Giá:
+                                </span>
+                                <div className="grid grid-cols-3 gap-1.5 min-w-0">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateStatus(row.record, 'Đạt')
+                                    }
+                                    className={`tap-compact min-w-0 h-9 rounded-xl border text-xs font-bold truncate ${
+                                      row.record.status === 'Đạt'
+                                        ? 'bg-[#177B82] border-[#177B82] text-white'
+                                        : 'bg-slate-50 border-slate-200 text-slate-700'
+                                    }`}
+                                  >
+                                    Đạt
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
                                       handleUpdateStatus(
                                         row.record,
-                                        e.target.value as PtEvaluationStatus
-                                      );
+                                        'Chưa đạt'
+                                      )
                                     }
-                                  }}
-                                  className={`h-9 px-2 rounded-xl border text-xs font-bold ${
-                                    row.record.status === 'Xin phép' ||
-                                    row.record.status === 'Bệnh' ||
-                                    row.record.status === 'Chấn thương'
-                                      ? 'bg-amber-50 border-amber-300 text-amber-800'
-                                      : 'bg-slate-50 border-slate-200 text-slate-600'
-                                  }`}
-                                >
-                                  <option value="">Khác...</option>
-                                  <option value="Xin phép">Xin phép</option>
-                                  <option value="Bệnh">Bệnh</option>
-                                  <option value="Chấn thương">
-                                    Chấn thương
-                                  </option>
-                                </select>
+                                    className={`tap-compact min-w-0 h-9 rounded-xl border text-xs font-bold truncate ${
+                                      row.record.status === 'Chưa đạt'
+                                        ? 'bg-[#B53649] border-[#B53649] text-white'
+                                        : 'bg-slate-50 border-slate-200 text-slate-700'
+                                    }`}
+                                  >
+                                    Chưa đạt
+                                  </button>
+                                  <select
+                                    aria-label={`Lý do khác ${row.member.fullName}`}
+                                    value={
+                                      row.record.status === 'Xin phép' ||
+                                      row.record.status === 'Bệnh' ||
+                                      row.record.status === 'Chấn thương'
+                                        ? row.record.status
+                                        : ''
+                                    }
+                                    onChange={(e) => {
+                                      if (e.target.value) {
+                                        handleUpdateStatus(
+                                          row.record,
+                                          e.target.value as PtEvaluationStatus
+                                        );
+                                      }
+                                    }}
+                                    className={`min-w-0 w-full h-9 px-1.5 rounded-xl border text-xs font-bold truncate ${
+                                      row.record.status === 'Xin phép' ||
+                                      row.record.status === 'Bệnh' ||
+                                      row.record.status === 'Chấn thương'
+                                        ? 'bg-amber-50 border-amber-300 text-amber-800'
+                                        : 'bg-slate-50 border-slate-200 text-slate-600'
+                                    }`}
+                                  >
+                                    <option value="">Khác...</option>
+                                    <option value="Xin phép">Xin phép</option>
+                                    <option value="Bệnh">Bệnh</option>
+                                    <option value="Chấn thương">
+                                      Chấn thương
+                                    </option>
+                                  </select>
+                                </div>
                               </div>
-                            </div>
-                          ) : (
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-slate-600">
-                                KQ Đánh Giá:
-                              </span>
-                              <span
-                                className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${getPtStatusPillClass(
-                                  row.record.status
-                                )}`}
-                              >
-                                {row.record.status}
-                              </span>
-                            </div>
-                          )}
-
-                          <NoteInputCell
-                            value={row.record.note}
-                            canEdit={rowEditable}
-                            onCommit={(nextNote) =>
-                              handleUpdateNote(row.record, nextNote)
-                            }
-                          />
-
-                          <div>
-                            {renderNominationControl(
-                              row.record,
-                              row.member,
-                              true
+                            ) : (
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-slate-600">
+                                  KQ Đánh Giá:
+                                </span>
+                                <span
+                                  className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${getPtStatusPillClass(
+                                    row.record.status
+                                  )}`}
+                                >
+                                  {row.record.status}
+                                </span>
+                              </div>
                             )}
-                          </div>
-                        </div>
 
-                        <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
-                          <span>
-                            Cập nhật:{' '}
-                            {formatUpdatedTimestampVN(row.record.updatedAt)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => onSelectMember(row.member)}
-                            className="tap-compact font-bold text-teal-700 inline-flex items-center gap-1"
-                          >
-                            <BarChart2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-                            <span>Hành trình các tuần</span>
-                          </button>
-                        </div>
-                      </article>
-                    );
-                  })
+                            <NoteInputCell
+                              value={row.record.note}
+                              canEdit={rowEditable}
+                              onCommit={(nextNote) =>
+                                handleUpdateNote(row.record, nextNote)
+                              }
+                            />
+
+                            <div>
+                              {renderNominationControl(
+                                row.record,
+                                row.member,
+                                true
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2 text-[11px] text-slate-500 tabular-nums min-w-0">
+                            <span className="truncate">
+                              Cập nhật:{' '}
+                              {formatUpdatedTimestampVN(row.record.updatedAt)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onSelectMember(row.member)}
+                              className="tap-compact shrink-0 font-bold text-teal-700 inline-flex items-center gap-1"
+                            >
+                              <BarChart2
+                                className="w-3.5 h-3.5 shrink-0"
+                                strokeWidth={1.75}
+                              />
+                              <span>Hành trình các tuần</span>
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
                 )}
 
                 {/* Mobile Group Summaries */}

@@ -414,7 +414,7 @@ const HonorReviewRow: React.FC<HonorRowItemProps> = React.memo(
                       resolveEffectiveReason('pending')
                     )
                   }
-                  className="tap-compact h-9 px-3.5 rounded-xl bg-[#1E5631] hover:bg-[#18472A] text-white font-bold text-xs inline-flex items-center gap-1.5"
+                  className="tap-compact h-9 px-3.5 rounded-xl bg-[#237A56] hover:bg-[#1B6144] text-white font-bold text-xs inline-flex items-center gap-1.5"
                 >
                   <Sparkles className="w-3.5 h-3.5" strokeWidth={1.75} />
                   <span>
@@ -770,7 +770,7 @@ export const LearningHonorManagerSection: React.FC<
                       onClick={() => setReviewFilter(tab.id)}
                       className={`tap-compact h-8 px-3 rounded-xl border text-xs font-bold tabular-nums transition-colors ${
                         active
-                          ? 'bg-[#1E5631] border-[#1E5631] text-white'
+                          ? 'bg-[#237A56] border-[#237A56] text-white'
                           : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
                       }`}
                     >

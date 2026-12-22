@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ExternalLink, Trophy, X } from 'lucide-react';
 
 interface GameshowModalProps {
@@ -19,15 +20,34 @@ export const GameshowModal: React.FC<GameshowModalProps> = ({
   const [urlInput, setUrlInput] = useState(currentUrl);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const wasOpenRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      setUrlInput(currentUrl);
+      setSaving(false);
+      setError('');
+    }
+    wasOpenRef.current = isOpen;
+  }, [isOpen, currentUrl]);
 
   useEffect(() => {
     if (!isOpen) return;
-    setUrlInput(currentUrl);
-    setSaving(false);
-    setError('');
-  }, [isOpen, currentUrl]);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [isOpen]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,14 +81,20 @@ export const GameshowModal: React.FC<GameshowModalProps> = ({
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/55 dark:bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-[90] bg-black/55 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="gameshow-modal-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="bg-surface border border-slate-200 rounded-2xl shadow-elevated w-full max-w-md p-5 sm:p-6 space-y-4 animate-fade-in">
+      <div
+        className="bg-surface border border-slate-200 rounded-2xl shadow-elevated w-full max-w-md p-5 sm:p-6 space-y-4 text-slate-900"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
@@ -141,7 +167,7 @@ export const GameshowModal: React.FC<GameshowModalProps> = ({
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0E5F59] text-white font-bold text-xs sm:text-sm"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#177B82] hover:bg-[#126268] text-white font-bold text-xs sm:text-sm"
               >
                 {urlInput.trim() ? (
                   <ExternalLink className="w-4 h-4" strokeWidth={1.75} />
@@ -161,7 +187,7 @@ export const GameshowModal: React.FC<GameshowModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0E5F59] text-white font-bold text-sm"
+                className="px-4 py-2 rounded-xl bg-[#177B82] hover:bg-[#126268] text-white font-bold text-sm"
               >
                 Đã hiểu
               </button>
@@ -169,6 +195,7 @@ export const GameshowModal: React.FC<GameshowModalProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

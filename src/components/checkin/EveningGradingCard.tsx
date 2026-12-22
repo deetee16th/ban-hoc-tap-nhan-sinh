@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   DailyLog,
   HOMEWORK_OPTIONS,
@@ -84,34 +84,115 @@ export const EveningGradingCard: React.FC<EveningGradingCardProps> = React.memo(
     generalNote: '',
   };
 
+  const [feedbackDraft, setFeedbackDraft] = useState(current.homeworkFeedback);
+  const [generalNoteDraft, setGeneralNoteDraft] = useState(current.generalNote);
+  const [feedbackFocused, setFeedbackFocused] = useState(false);
+  const [generalFocused, setGeneralFocused] = useState(false);
+
+  const feedbackTimerRef = useRef<number | null>(null);
+  const generalTimerRef = useRef<number | null>(null);
+  const currentRef = useRef<DailyLog>(current);
+  currentRef.current = current;
+  const feedbackDraftRef = useRef(feedbackDraft);
+  feedbackDraftRef.current = feedbackDraft;
+  const generalDraftRef = useRef(generalNoteDraft);
+  generalDraftRef.current = generalNoteDraft;
+  const onChangeLogRef = useRef(onChangeLog);
+  onChangeLogRef.current = onChangeLog;
+
+  useEffect(() => {
+    if (feedbackTimerRef.current) {
+      window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+    if (generalTimerRef.current) {
+      window.clearTimeout(generalTimerRef.current);
+      generalTimerRef.current = null;
+    }
+    setFeedbackDraft(current.homeworkFeedback);
+    setGeneralNoteDraft(current.generalNote);
+  }, [date, member.id]);
+
+  useEffect(() => {
+    if (!feedbackFocused) {
+      setFeedbackDraft(current.homeworkFeedback);
+    }
+  }, [current.homeworkFeedback, feedbackFocused]);
+
+  useEffect(() => {
+    if (!generalFocused) {
+      setGeneralNoteDraft(current.generalNote);
+    }
+  }, [current.generalNote, generalFocused]);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
+      if (generalTimerRef.current) window.clearTimeout(generalTimerRef.current);
+    };
+  }, []);
+
+  const flushEveningNotes = (nextFeedback: string, nextGeneral: string) => {
+    if (
+      nextFeedback !== currentRef.current.homeworkFeedback ||
+      nextGeneral !== currentRef.current.generalNote
+    ) {
+      onChangeLogRef.current({
+        ...currentRef.current,
+        homeworkFeedback: nextFeedback,
+        generalNote: nextGeneral,
+      });
+    }
+  };
+
   const hasHomework = current.homework !== 'Chưa chấm';
   const eveningPerfect = hasHomework && isLogEveningPerfect(current);
   const morningBadge = getMorningSummaryBadge(current);
 
   const handleHomeworkSelect = (homework: HomeworkButtonOption) => {
+    if (feedbackTimerRef.current) {
+      window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+    if (generalTimerRef.current) {
+      window.clearTimeout(generalTimerRef.current);
+      generalTimerRef.current = null;
+    }
     onChangeLog({
       ...current,
+      homeworkFeedback: feedbackDraft,
+      generalNote: generalNoteDraft,
       homework,
     });
   };
 
   const handleFeedbackChange = (homeworkFeedback: string) => {
-    onChangeLog({
-      ...current,
-      homeworkFeedback,
-    });
+    setFeedbackDraft(homeworkFeedback);
+    feedbackDraftRef.current = homeworkFeedback;
+    if (feedbackTimerRef.current) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      feedbackTimerRef.current = null;
+      flushEveningNotes(homeworkFeedback, generalDraftRef.current);
+    }, 450);
   };
 
   const handleGeneralNoteChange = (generalNote: string) => {
-    onChangeLog({
-      ...current,
-      generalNote,
-    });
+    setGeneralNoteDraft(generalNote);
+    generalDraftRef.current = generalNote;
+    if (generalTimerRef.current) {
+      window.clearTimeout(generalTimerRef.current);
+    }
+    generalTimerRef.current = window.setTimeout(() => {
+      generalTimerRef.current = null;
+      flushEveningNotes(feedbackDraftRef.current, generalNote);
+    }, 450);
   };
 
   return (
     <article
-      className={`bg-surface rounded-2xl border p-4 sm:p-6 transition-colors ${
+      className={`w-full min-w-0 bg-surface rounded-2xl border p-4 sm:p-6 transition-colors ${
         !hasHomework
           ? 'border-slate-200'
           : eveningPerfect
@@ -204,36 +285,54 @@ export const EveningGradingCard: React.FC<EveningGradingCardProps> = React.memo(
           </div>
         </div>
 
-        {/* 2. Nhận xét & Đánh giá bài (theo cảm xúc -> tự động đổ sang Điểm Sáng) */}
+        {/* 2. Nhận xét & Đánh giá bài */}
         <div>
           <label
             htmlFor={`feedback-${member.id}`}
             className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5"
           >
-            2. Nhận xét &amp; Đánh giá bài (theo cảm xúc — đưa sang mục Điểm Sáng)
+            2. Nhận xét &amp; Đánh giá bài
           </label>
           <textarea
             id={`feedback-${member.id}`}
             rows={2}
-            value={current.homeworkFeedback}
+            value={feedbackDraft}
+            onFocus={() => setFeedbackFocused(true)}
+            onBlur={() => {
+              setFeedbackFocused(false);
+              if (feedbackTimerRef.current) {
+                window.clearTimeout(feedbackTimerRef.current);
+                feedbackTimerRef.current = null;
+              }
+              flushEveningNotes(feedbackDraft, generalDraftRef.current);
+            }}
             onChange={(e) => handleFeedbackChange(e.target.value)}
             placeholder="Viết cảm nhận chân thành về sự chuyển hóa hoặc điểm chạm trong bài đúc kết của học viên..."
             className="w-full px-3.5 py-2.5 rounded-xl bg-amber-50/40 focus:bg-surface border border-amber-200 focus:border-amber-500 text-sm sm:text-base text-slate-900 placeholder:text-slate-400 transition-colors resize-y"
           />
         </div>
 
-        {/* 3. Ghi chú thông thường */}
+        {/* 3. Ghi chú */}
         <div>
           <label
             htmlFor={`general-note-${member.id}`}
             className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5"
           >
-            3. Ghi chú thông thường
+            3. Ghi chú
           </label>
           <input
             id={`general-note-${member.id}`}
             type="text"
-            value={current.generalNote}
+            value={generalNoteDraft}
+            onFocus={() => setGeneralFocused(true)}
+            onBlur={() => {
+              setGeneralFocused(false);
+              if (generalTimerRef.current) {
+                window.clearTimeout(generalTimerRef.current);
+                generalTimerRef.current = null;
+              }
+              flushEveningNotes(feedbackDraftRef.current, generalNoteDraft);
+            }}
             onChange={(e) => handleGeneralNoteChange(e.target.value)}
             placeholder="VD: Lỗi mạng gửi bù qua Zalo, xin nộp muộn có phép..."
             className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-slate-50 focus:bg-surface border border-slate-200 focus:border-emerald-600 text-sm sm:text-base text-slate-900 placeholder:text-slate-400 transition-colors"

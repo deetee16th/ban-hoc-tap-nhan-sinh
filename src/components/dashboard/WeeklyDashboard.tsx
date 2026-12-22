@@ -13,6 +13,7 @@ import {
   WeekConfig,
 } from '../../types';
 import { computeWeeklyDashboard, formatDateVN } from '../../utils/analytics';
+import { PhoenixLogo } from '../common/PhoenixLogo';
 import {
   PrevWeekHonorBanner,
   PrevWeekHonorEntry,
@@ -174,23 +175,26 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
 
       {/* Header / Presentation Bar */}
       {isPresentationMode && canUsePresentation ? (
-        <div className="rounded-2xl bg-[#1E5631] dark:bg-[#1B2E22] text-white border border-[#18472A] dark:border-[#2F5A3F] p-5 sm:p-7">
+        <div className="rounded-2xl bg-gradient-to-r from-[#1D6A4A] via-[#237A56] to-[#177B82] dark:from-[#16362A] dark:via-[#1C4738] dark:to-[#183E42] text-white border border-[#1B6144] dark:border-[#2B5D4A] shadow-soft p-5 sm:p-7">
           <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-            <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-[#FEF0D4] text-xs font-bold uppercase tracking-wider">
-                <Presentation className="w-3.5 h-3.5" />
-                <span>Chế độ trình chiếu Zoom</span>
+            <div className="flex items-start sm:items-center gap-4 min-w-0">
+              <PhoenixLogo size="lg" />
+              <div className="space-y-1.5 min-w-0">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 text-[#FEF0D4] text-xs font-bold uppercase tracking-wider">
+                  <Presentation className="w-3.5 h-3.5" />
+                  <span>Chế độ trình chiếu Zoom</span>
+                </div>
+                <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
+                  {uiSettings.appName} —{' '}
+                  {currentWeek?.label ?? `Tuần ${selectedWeek}`}
+                </h1>
+                {currentWeek && (
+                  <p className="text-white/90 text-base sm:text-lg font-medium tabular-nums">
+                    {currentWeek.topic} ({formatDateVN(currentWeek.startDate)} –{' '}
+                    {formatDateVN(currentWeek.endDate)})
+                  </p>
+                )}
               </div>
-              <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
-                {uiSettings.appName} —{' '}
-                {currentWeek?.label ?? `Tuần ${selectedWeek}`}
-              </h1>
-              {currentWeek && (
-                <p className="text-white/85 text-base sm:text-lg font-medium tabular-nums">
-                  {currentWeek.topic} ({formatDateVN(currentWeek.startDate)} –{' '}
-                  {formatDateVN(currentWeek.endDate)})
-                </p>
-              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
@@ -225,7 +229,7 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
                     onClick={() => setFocusView(opt.id as PresentationFocus)}
                     className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors ${
                       focusView === opt.id
-                        ? 'bg-white text-[#1E5631]'
+                        ? 'bg-white text-[#1B6144]'
                         : 'text-white/80 hover:text-white'
                     }`}
                   >
@@ -249,9 +253,9 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
           </div>
         </div>
       ) : (
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-surface rounded-2xl border border-slate-200 p-4 sm:p-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-br from-surface via-surface to-emerald-50/55 rounded-2xl border border-slate-200 shadow-soft p-4 sm:p-5">
           <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+            <p className="text-xs font-bold uppercase tracking-wider text-teal-700">
               Báo cáo tuần
             </p>
             <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 mt-1 tracking-tight">

@@ -1,61 +1,66 @@
 import plugin from 'tailwindcss/plugin';
 
 /**
- * "Warm Editorial" design tokens for Lớp Nhân Sinh (v5).
+ * "Ghibli Meadow & Mint Breeze" design tokens for Lớp Nhân Sinh (v6).
  *
- * Every color scale used across the app is mapped to CSS variables, so the whole UI
- * (including legacy utility classes such as `bg-slate-50`, `text-emerald-700`,
- * `border-amber-200`) switches between Light / Dark mode automatically via the
- * `.dark` class on <html>. Values are stored as "R G B" channels so Tailwind
- * opacity modifiers (`bg-emerald-50/70`) keep working.
+ * Inspired by Studio Ghibli watercolor landscapes:
+ * - Sunlit celadon-meadow air & crisp cloud-ivory cards in Light Mode
+ * - Serene starry pine-river night in Dark Mode (gentle for 5:00 AM Zoom sessions)
+ * - Lush Meadow Leaf Green (`emerald`) for Ban Học Tập
+ * - Refreshing Sky-Mint Aquamarine (`teal` & `sky`) for Ban Thể Chất
+ * - Radiant Phoenix Sunlight (`amber`) echoing the class's Golden Phoenix emblem
  */
 
 const SHADES = ['50', '100', '200', '300', '400', '500', '600', '700', '800', '900', '950'];
 
 const PALETTES = {
-  // Neutral scale -> warm stone in light mode, high-contrast slate in dark mode
+  // Neutral scale -> celadon mist & deep botanical pine ink in light mode; starry forest-mint in dark mode
   slate: {
-    light: ['#FAFAF9', '#F5F5F4', '#E7E5E4', '#D6D3D1', '#A8A29E', '#78716C', '#57534E', '#44403C', '#292524', '#1C1917', '#0C0A09'],
-    dark: ['#161F30', '#1E293B', '#334155', '#475569', '#64748B', '#94A3B8', '#CBD5E1', '#E2E8F0', '#F1F5F9', '#F8FAFC', '#FFFFFF'],
+    light: ['#F3F9F6', '#E6F2EC', '#CFE3D9', '#B0CEC0', '#82A697', '#5B7E70', '#436457', '#2F4D42', '#203830', '#142720', '#0B1713'],
+    dark: ['#172B27', '#1E3631', '#2B4B44', '#3D645B', '#658E84', '#92B7AE', '#C0DBD4', '#DDF0EB', '#EFF9F6', '#F8FDFB', '#FFFFFF'],
   },
-  // Primary accent -> fresh vibrant forest emerald (energetic & uplifting)
+  // Ban Học Tập accent -> Ghibli Sunlit Leaf Green (Totoro Meadow)
   emerald: {
-    light: ['#ECFDF5', '#D1FAE5', '#A7F3D0', '#6EE7B7', '#34D399', '#10B981', '#157347', '#145A38', '#114A2E', '#0D3B24', '#062415'],
-    dark: ['#13261D', '#183326', '#214734', '#2B5E44', '#3D8C65', '#34A36E', '#2B875B', '#7CE0AC', '#A3ECC5', '#C7F5DC', '#E6FBF0'],
+    light: ['#EAF8F0', '#CEEFE0', '#A1DEC1', '#6EC89F', '#45AE81', '#2E9469', '#237A56', '#1B6144', '#154D36', '#103C2A', '#082318'],
+    dark: ['#132B21', '#18382B', '#214E3C', '#2D6A51', '#429B77', '#37B07F', '#2B8F66', '#7CE5B5', '#A5F0CD', '#CCF8E3', '#E9FCF3'],
   },
-  // Secondary green -> deep emerald (#0F766E)
+  // Ban Thể Chất accent -> Ghibli Mint-Blue / Aquamarine River Breeze
   teal: {
-    light: ['#F0FAF8', '#D5F1EC', '#A9E2D8', '#6FCBBE', '#36AFA0', '#14958A', '#0F766E', '#0E5F59', '#104D49', '#11403D', '#042F2E'],
-    dark: ['#142422', '#172C2A', '#1F403C', '#2A5A54', '#3F9488', '#2F8478', '#237066', '#86CFC4', '#A7DDD4', '#C8EBE5', '#E4F5F2'],
+    light: ['#E8F8F8', '#C9F0F0', '#97E1E2', '#5ECACA', '#34B0B3', '#1F959B', '#177B82', '#126268', '#0F4E53', '#0D3E42', '#062629'],
+    dark: ['#12292B', '#163538', '#1E4B4F', '#29666C', '#3F9CA3', '#328B92', '#25747A', '#7FDBE0', '#A6E8EC', '#CBF3F5', '#E8FAFB'],
   },
-  // Warm amber accent (#D97706)
+  // Phoenix Sunlight Gold -> Warm Ghibli Golden Hour
   amber: {
-    light: ['#FFFAF0', '#FEF0D4', '#FDDFA5', '#FBC96B', '#F5AE3A', '#EA9414', '#D97706', '#B45309', '#92400E', '#78350F', '#451A03'],
-    dark: ['#2A2114', '#33281A', '#4A3A1F', '#6B5225', '#C08A2E', '#A8721D', '#9A6718', '#E8B45C', '#F0C77E', '#F5D9A3', '#FAEBCB'],
+    light: ['#FFF9EB', '#FDEFC8', '#F9DC97', '#F5C45E', '#EEA832', '#DF8E14', '#C9750B', '#A65B08', '#87480B', '#6F3B0E', '#401E04'],
+    dark: ['#2A2113', '#342917', '#4B3A1D', '#6C5223', '#C28B2C', '#AA741C', '#9A6717', '#EAC067', '#F2D089', '#F7E1B0', '#FCF1D6'],
   },
+  // Ghibli Summer Sky Cerulean
   sky: {
-    light: ['#F2F8FC', '#E1EFF8', '#C2DEF0', '#93C5E4', '#5EA6D3', '#3A8BC0', '#2A72A3', '#225C85', '#1E4C6D', '#1C405B', '#12293C'],
-    dark: ['#15212B', '#182836', '#1F3A4F', '#2A5470', '#4B8DB8', '#3A7BA5', '#2F6B92', '#8EC3E6', '#AFD4EE', '#CFE5F5', '#E7F2FA'],
+    light: ['#EBF6FD', '#D1ECFA', '#A4D9F5', '#6CBEEC', '#3FA0DC', '#2585C4', '#1C6CA4', '#175785', '#15476C', '#143B59', '#0C2539'],
+    dark: ['#132431', '#172E3F', '#1F425A', '#2A5C7D', '#4B93C2', '#3A80AE', '#2E6E98', '#8BCAEF', '#B0DCF6', '#D1ECFA', '#EAF6FD'],
   },
+  // Soft Camellia Rose (gentle alerts)
   rose: {
-    light: ['#FDF3F4', '#FBE4E7', '#F6C9CF', '#EDA1AC', '#E0707F', '#CE4A5C', '#B53649', '#962B3C', '#7C2534', '#68222F', '#3D0F18'],
-    dark: ['#2A171B', '#331B20', '#4A242C', '#6B303B', '#C2566A', '#A84458', '#99394D', '#F0A3B1', '#F5BDC7', '#F9D5DC', '#FCEAEE'],
+    light: ['#FDF2F4', '#FCE3E8', '#F7C6D0', '#EE9DAD', '#E16C83', '#CE4762', '#B5344E', '#96293F', '#7C2336', '#682130', '#3C0E19'],
+    dark: ['#2A161C', '#341A21', '#4B232E', '#6C2F3E', '#C3556D', '#A9435A', '#99384F', '#F1A3B4', '#F6BECB', '#FAD6DE', '#FDEBEE'],
   },
+  // Warm Persimmon Orange
   orange: {
-    light: ['#FEF6EF', '#FCE8D6', '#F8CFA9', '#F2AE73', '#EA8A42', '#DD6E22', '#C25717', '#A14415', '#823818', '#6A3017', '#3A160A'],
+    light: ['#FEF5EE', '#FCE7D5', '#F8CDA8', '#F2AC72', '#EA8841', '#DC6C20', '#C15516', '#A04314', '#813717', '#692F16', '#39150A'],
     dark: ['#2A1C14', '#332218', '#4A301F', '#6B4327', '#C77538', '#B0602A', '#A05524', '#F2B183', '#F6C7A4', '#F9DCC6', '#FCEEE3'],
   },
+  // Twilight Wisteria Indigo (Group 4 accent)
   indigo: {
-    light: ['#F3F4FB', '#E4E6F7', '#C9CDEE', '#A3A9E0', '#7A80CE', '#5F64BA', '#4B4FA3', '#3E4185', '#34376C', '#2E3059', '#1C1D36'],
-    dark: ['#1B1C2E', '#202238', '#2C2F52', '#3B4070', '#6E74C7', '#5A60B0', '#4E54A0', '#AEB3F0', '#C5C9F5', '#DCDEF9', '#EDEEFC'],
+    light: ['#F2F4FC', '#E3E7F9', '#C7CFF2', '#A0ACE6', '#7785D5', '#5B68C1', '#4753AA', '#3A448B', '#313971', '#2B325D', '#1A1E39'],
+    dark: ['#1A1D30', '#20233A', '#2B3154', '#3A4273', '#6D77CA', '#5963B3', '#4D56A3', '#ADB5F2', '#C4CAF6', '#DBdffA', '#ECEEFC'],
   },
 };
 
 // Semantic surfaces
 const SEMANTIC = {
-  canvas: { light: '#FAF9F6', dark: '#0B1120' }, // app background (warm paper / deep slate night)
-  surface: { light: '#FFFFFF', dark: '#111827' }, // cards, sheets, inputs
-  ink: { light: '#44403C', dark: '#475569' }, // solid neutral for "off" states (white text on top)
+  canvas: { light: '#EEF7F3', dark: '#0C1816' }, // sunlit mint-meadow morning / starry pine night
+  surface: { light: '#FCFEFD', dark: '#132421' }, // cloud-white paper cards / moonlit forest cards
+  ink: { light: '#244239', dark: '#355B51' }, // botanical deep pine neutral (white text on top)
 };
 
 function hexToChannels(hex) {
@@ -100,19 +105,19 @@ export default {
       fontFamily: {
         sans: ['"Be Vietnam Pro"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
       },
-      // Subtle warm elevation for cards
+      // Botanical soft depth for cards & modals
       boxShadow: {
-        soft: '0 2px 10px -2px rgb(28 25 23 / 0.05), 0 1px 3px -1px rgb(28 25 23 / 0.04)',
-        elevated: '0 24px 48px -16px rgb(12 10 9 / 0.22), 0 0 0 1px rgb(12 10 9 / 0.04)',
+        soft: '0 6px 22px -6px rgb(20 60 45 / 0.07), 0 1px 3px 0 rgb(20 60 45 / 0.04)',
+        elevated: '0 24px 52px -14px rgb(12 36 28 / 0.22), 0 0 0 1px rgb(20 60 45 / 0.06)',
       },
-      // Calmer, less "bubbly" corner radii
+      // Organic, friendly Ghibli corner radii
       borderRadius: {
-        lg: '0.5rem',
-        xl: '0.625rem',
-        '2xl': '0.875rem',
-        '3xl': '1rem',
+        lg: '0.575rem',
+        xl: '0.775rem',
+        '2xl': '1.05rem',
+        '3xl': '1.35rem',
       },
-      // Softer weight hierarchy for long Vietnamese text
+      // Balanced weight hierarchy for Vietnamese diacritics
       fontWeight: {
         bold: '600',
         extrabold: '700',

@@ -58,10 +58,20 @@ export const GroupDetailModal: React.FC<GroupDetailModalProps> = ({
   onClose,
 }) => {
   const [noteDraft, setNoteDraft] = useState(presentationNote);
+  const isNoteFocusedRef = React.useRef(false);
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
+    isNoteFocusedRef.current = false;
     setNoteDraft(presentationNote);
-  }, [presentationNote, group, week?.weekNumber, isOpen]);
+  }, [group, week?.weekNumber, isOpen]);
+
+  useEffect(() => {
+    if (!isNoteFocusedRef.current) {
+      setNoteDraft(presentationNote);
+    }
+  }, [presentationNote]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -71,7 +81,7 @@ export const GroupDetailModal: React.FC<GroupDetailModalProps> = ({
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKey, true);
@@ -79,7 +89,7 @@ export const GroupDetailModal: React.FC<GroupDetailModalProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKey, true);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const effectiveDates = useMemo(() => {
     if (!week) return [];
@@ -185,6 +195,12 @@ export const GroupDetailModal: React.FC<GroupDetailModalProps> = ({
                   <textarea
                     rows={3}
                     value={noteDraft}
+                    onFocus={() => {
+                      isNoteFocusedRef.current = true;
+                    }}
+                    onBlur={() => {
+                      isNoteFocusedRef.current = false;
+                    }}
                     onChange={(e) => setNoteDraft(e.target.value)}
                     placeholder={`Ghi tóm tắt điểm cần lưu ý và hướng đồng hành cho ${groupTitle} trong buổi tổng kết Zoom...`}
                     className="w-full px-3.5 py-2 rounded-xl bg-surface border border-sky-200 focus:border-sky-500 text-sm text-slate-900 placeholder:text-slate-400 resize-y"
