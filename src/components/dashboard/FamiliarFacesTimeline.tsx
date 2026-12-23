@@ -16,6 +16,7 @@ import {
   isMemberActiveInWeek,
   isMemberEligibleOnDate,
 } from '../../utils/analytics';
+import { resolveEffectiveWeekDates } from '../../utils/summaryAnalytics';
 import {
   compressAvatarImageFile,
   getShortDisplayName,
@@ -151,16 +152,9 @@ export const FamiliarFacesTimeline: React.FC<FamiliarFacesTimelineProps> = ({
 
   const effectiveGroup: 'ALL' | GroupId = fixedGroupFilter ?? groupFilter;
 
-  // Hợp nhất ngày học cấu hình của tuần + mọi ngày thực tế đã chấm thuộc weekNumber để không bị sót gương mặt nào
   const studyDates = useMemo(() => {
     if (!week) return [];
-    const dateSet = new Set<string>(week.studyDates ?? []);
-    for (const log of logs) {
-      if (log.weekNumber === week.weekNumber && isLogGraded(log)) {
-        dateSet.add(log.date);
-      }
-    }
-    return Array.from(dateSet).sort();
+    return resolveEffectiveWeekDates(week, logs);
   }, [week, logs]);
 
   const scopedMembers = useMemo(() => {

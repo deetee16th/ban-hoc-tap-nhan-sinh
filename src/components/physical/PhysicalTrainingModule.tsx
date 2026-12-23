@@ -14,6 +14,7 @@ import {
   canManagePt,
   canManagePtSettings,
 } from '../../utils/auth';
+import { pickDefaultPtWeekId } from '../../utils/analytics';
 import { GameshowModal } from './GameshowModal';
 import { MemberJourneyModal } from './MemberJourneyModal';
 import { PtMembersView } from './PtMembersView';
@@ -107,8 +108,7 @@ export const PhysicalTrainingModule: React.FC<PhysicalTrainingModuleProps> = ({
       return;
     }
     if (!ptWeeks.some((w) => w.id === selectedWeekId)) {
-      const sorted = [...ptWeeks].sort((a, b) => a.weekNumber - b.weekNumber);
-      onSelectWeekId(sorted[sorted.length - 1].id);
+      onSelectWeekId(pickDefaultPtWeekId(ptWeeks));
     }
   }, [ptWeeks, selectedWeekId, onSelectWeekId]);
 
@@ -192,6 +192,8 @@ export const PhysicalTrainingModule: React.FC<PhysicalTrainingModuleProps> = ({
               editingWeek: week,
             })
           }
+          canDeleteWeek={canDeletePtWeek(authLevel)}
+          onDeleteWeek={onDeletePtWeek}
           onSyncMembers={async (weekId) => {
             const count = await onSyncMembersToWeek(weekId);
             if (count > 0) {
@@ -225,6 +227,7 @@ export const PhysicalTrainingModule: React.FC<PhysicalTrainingModuleProps> = ({
         mode={weekModalState.mode}
         existingWeeks={ptWeeks}
         editingWeek={weekModalState.editingWeek}
+        ptRecords={ptRecords}
         canDelete={canDeletePtWeek(authLevel)}
         onClose={() => setWeekModalState((prev) => ({ ...prev, open: false }))}
         onSaveCreate={async (input) => {

@@ -261,7 +261,9 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
             <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 mt-1 tracking-tight">
               {currentWeek
                 ? `${currentWeek.label}${currentWeek.topic ? `: ${currentWeek.topic}` : ''}`
-                : `Tuần ${selectedWeek}`}
+                : weeks.length === 0
+                  ? 'Chưa có tuần học nào được tạo'
+                  : `Tuần ${selectedWeek}`}
             </h1>
             {currentWeek && (
               <p className="text-sm text-slate-500 mt-1 tabular-nums">
@@ -284,15 +286,20 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
               <select
                 id="dashboard-week-select"
                 value={selectedWeek}
+                disabled={weeks.length === 0}
                 onChange={(e) => onSelectWeek(Number(e.target.value))}
-                className="w-full sm:w-auto max-w-full min-w-0 px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-bold text-sm min-h-[40px]"
+                className="w-full sm:w-auto max-w-full min-w-0 px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-bold text-sm min-h-[40px] disabled:opacity-60"
               >
-                {weeks.map((w) => (
-                  <option key={w.weekNumber} value={w.weekNumber}>
-                    {w.label}
-                    {w.topic ? ` — ${w.topic}` : ''}
-                  </option>
-                ))}
+                {weeks.length === 0 ? (
+                  <option value={selectedWeek}>Chưa có tuần học</option>
+                ) : (
+                  weeks.map((w) => (
+                    <option key={w.weekNumber} value={w.weekNumber}>
+                      {w.label}
+                      {w.topic ? ` — ${w.topic}` : ''}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
@@ -312,17 +319,37 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
         </div>
       )}
 
-      {/* Empty state if week has 0 logs */}
-      {stats.totalLogs === 0 && (
-        <div className="bg-surface rounded-2xl border border-slate-200 p-8 sm:p-10 text-center">
+      {/* Empty state if 0 weeks or week has 0 logs */}
+      {weeks.length === 0 ? (
+        <div className="bg-surface rounded-2xl border border-slate-200 p-8 sm:p-10 text-center space-y-3">
           <h2 className="text-lg font-bold text-slate-800">
-            Chưa có dữ liệu điểm danh cho{' '}
-            {currentWeek?.label ?? `Tuần ${selectedWeek}`}
+            Chưa có tuần học nào được khởi tạo
           </h2>
-          <p className="text-sm text-slate-500 mt-1.5 max-w-lg mx-auto">
-            Số liệu sẽ tự động cập nhật ngay khi cán sự chấm điểm ở tab Sổ Theo Dõi Ngày.
+          <p className="text-sm text-slate-500 max-w-lg mx-auto">
+            Ban Học Tập hoặc Quản trị viên có thể tạo tuần học đầu tiên tại mục Quản lý Tuần học trong tab Quản Lý Lớp.
           </p>
+          {canViewIndividualDetails && onOpenHonorManagement && (
+            <button
+              type="button"
+              onClick={onOpenHonorManagement}
+              className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition-colors"
+            >
+              Mở Quản Lý Lớp để tạo tuần học
+            </button>
+          )}
         </div>
+      ) : (
+        stats.totalLogs === 0 && (
+          <div className="bg-surface rounded-2xl border border-slate-200 p-8 sm:p-10 text-center">
+            <h2 className="text-lg font-bold text-slate-800">
+              Chưa có dữ liệu điểm danh cho{' '}
+              {currentWeek?.label ?? `Tuần ${selectedWeek}`}
+            </h2>
+            <p className="text-sm text-slate-500 mt-1.5 max-w-lg mx-auto">
+              Số liệu sẽ tự động cập nhật ngay khi cán sự chấm điểm ở tab Sổ Theo Dõi Ngày.
+            </p>
+          </div>
+        )
       )}
 
       {/* 4 KPI Cards + Tổng kết 4 nhóm (Clickable Cards) */}

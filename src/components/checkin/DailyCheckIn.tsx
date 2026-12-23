@@ -14,12 +14,14 @@ import {
 import {
   formatDateVN,
   formatShortDateVN,
+  getTodayIsoLocal,
   getWeekdayVN,
   isLogEveningPerfect,
   isLogMorningPerfect,
   isMemberEligibleOnDate,
   isMemberInactiveOnDate,
   isMemberNotJoinedYet,
+  pickBestStudyDate,
 } from '../../utils/analytics';
 import { getLockedGroup } from '../../utils/auth';
 import { EveningGradingCard } from './EveningGradingCard';
@@ -80,8 +82,12 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
   const [selectedGroup, setSelectedGroup] = useState<GroupId>(
     resolvedLockedGroup ?? 'G1'
   );
-  const [selectedDate, setSelectedDate] = useState<string>(
-    () => currentWeek?.studyDates[0] ?? ''
+  const todayIso = useMemo(() => getTodayIsoLocal(), []);
+  const [selectedDate, setSelectedDate] = useState<string>(() =>
+    pickBestStudyDate(currentWeek?.studyDates ?? [], todayIso)
+  );
+  const lastWeekForDateRef = React.useRef<number | undefined>(
+    currentWeek?.weekNumber
   );
 
   // Khóa cứng nhóm khi Cán sự nhóm đăng nhập
@@ -91,17 +97,20 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
     }
   }, [resolvedLockedGroup]);
 
-  // Đảm bảo selectedDate luôn thuộc danh sách ngày học của tuần hiện tại
+  // Tự động chọn đúng ngày học hôm nay (hoặc buổi gần nhất) khi đổi tuần hoặc khi danh sách ngày thay đổi
   useEffect(() => {
     const dates = currentWeek?.studyDates ?? [];
     if (dates.length === 0) {
       setSelectedDate('');
+      lastWeekForDateRef.current = currentWeek?.weekNumber;
       return;
     }
-    if (!dates.includes(selectedDate)) {
-      setSelectedDate(dates[0]);
+    const weekChanged = lastWeekForDateRef.current !== currentWeek?.weekNumber;
+    lastWeekForDateRef.current = currentWeek?.weekNumber;
+    if (weekChanged || !dates.includes(selectedDate)) {
+      setSelectedDate(pickBestStudyDate(dates, todayIso));
     }
-  }, [currentWeek, selectedDate]);
+  }, [currentWeek, selectedDate, todayIso]);
 
   const activeGroup: GroupId =
     resolvedLockedGroup ?? normalizeGroupId(selectedGroup) ?? 'G1';
@@ -110,7 +119,8 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
     onSelectWeek(weekNumber);
     const targetWeek = weeks.find((w) => w.weekNumber === weekNumber);
     if (targetWeek && targetWeek.studyDates.length > 0) {
-      setSelectedDate(targetWeek.studyDates[0]);
+      lastWeekForDateRef.current = targetWeek.weekNumber;
+      setSelectedDate(pickBestStudyDate(targetWeek.studyDates, todayIso));
     }
   };
 
@@ -283,23 +293,31 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
             <select
               id="checkin-week-select"
               value={selectedWeek}
+              disabled={weeks.length === 0}
               onChange={(e) => handleWeekChange(Number(e.target.value))}
-              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-bold text-sm sm:text-base"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-bold text-sm sm:text-base disabled:opacity-60"
             >
-              {weeks.map((w) => (
-                <option key={w.weekNumber} value={w.weekNumber}>
-                  {w.label}
-                  {w.topic ? ` — ${w.topic}` : ''}
-                </option>
-              ))}
+              {weeks.length === 0 ? (
+                <option value={selectedWeek}>Chưa có tuần học nào</option>
+              ) : (
+                weeks.map((w) => (
+                  <option key={w.weekNumber} value={w.weekNumber}>
+                    {w.label}
+                    {w.topic ? ` — ${w.topic}` : ''}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
           <div className="lg:col-span-8">
             <div className="mb-2">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500 tabular-nums">
-                Chọn Ngày học trong {currentWeek?.label ?? `Tuần ${selectedWeek}`}
-                {selectedDate ? ` (${formatDateVN(selectedDate)})` : ''}
+                {currentWeek
+                  ? `Chọn Ngày học trong ${currentWeek.label}${
+                      selectedDate ? ` (${formatDateVN(selectedDate)})` : ''
+                    }`
+                  : 'Chưa có lịch tuần học'}
               </span>
             </div>
 
@@ -307,25 +325,43 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 {currentWeek.studyDates.map((d) => {
                   const active = selectedDate === d;
+                  const isToday = d === todayIso;
                   return (
                     <button
                       key={d}
                       type="button"
                       onClick={() => setSelectedDate(d)}
-                      className={`min-h-[40px] px-3.5 py-2 rounded-xl text-sm font-bold border tabular-nums transition-colors ${
+                      className={`min-h-[40px] px-3.5 py-2 rounded-xl text-sm font-bold border tabular-nums transition-colors inline-flex items-center gap-1.5 ${
                         active
                           ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                          : isToday
+                            ? 'bg-emerald-50/80 hover:bg-emerald-100/80 text-emerald-900 border-emerald-300'
+                            : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                       }`}
                     >
-                      {getWeekdayVN(d)} {formatShortDateVN(d)}
+                      <span>
+                        {getWeekdayVN(d)} {formatShortDateVN(d)}
+                      </span>
+                      {isToday && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${
+                            active
+                              ? 'bg-white/25 text-white'
+                              : 'bg-emerald-600 text-white'
+                          }`}
+                        >
+                          Hôm nay
+                        </span>
+                      )}
                     </button>
                   );
                 })}
               </div>
             ) : (
               <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5">
-                Tuần này chưa được cấu hình ngày học. Admin có thể thêm ngày học ở Tab Quản Lý Lớp.
+                {weeks.length === 0
+                  ? 'Chưa có tuần học nào. Ban Học Tập hoặc Quản trị viên có thể tạo tuần mới ở Tab Quản Lý Lớp.'
+                  : 'Tuần này chưa được cấu hình ngày học. Ban Học Tập có thể thêm ngày học ở Tab Quản Lý Lớp.'}
               </p>
             )}
           </div>

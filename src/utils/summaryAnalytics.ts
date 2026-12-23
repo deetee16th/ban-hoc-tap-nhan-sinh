@@ -153,22 +153,31 @@ export interface LearningPeriodSummaryReport {
 }
 
 /**
- * Hợp nhất ngày học cấu hình của 1 tuần với mọi ngày thực tế đã chấm có log.weekNumber === week.weekNumber
- * để đảm bảo không bao giờ rơi mất dữ liệu nếu tuần được chỉnh lại khoảng ngày sau khi chấm.
+ * Trả về danh sách ngày học chuẩn của 1 tuần:
+ * - Khi tuần đã được cấu hình `studyDates` (> 0 buổi), dùng đúng danh sách ngày học do Ban Học Tập / Admin cấu hình làm nguồn chuẩn duy nhất (tránh rò rỉ ngày cũ sang tuần khác khi đổi lịch).
+ * - Chỉ fallback sang các ngày đã chấm thuộc khoảng [startDate, endDate] khi tuần chưa chọn `studyDates`.
  */
 export function resolveEffectiveWeekDates(
   week: WeekConfig,
   logs: DailyLog[]
 ): string[] {
-  const dateSet = new Set<string>(week.studyDates ?? []);
+  const configured = (week.studyDates ?? []).filter((d) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(d)
+  );
+  if (configured.length > 0) {
+    return Array.from(new Set(configured)).sort();
+  }
+
+  const fallbackSet = new Set<string>();
   for (const log of logs) {
-    if (log.weekNumber === week.weekNumber && isLogGraded(log)) {
-      dateSet.add(log.date);
+    if (log.weekNumber !== week.weekNumber || !isLogGraded(log)) continue;
+    if (week.startDate && log.date < week.startDate) continue;
+    if (week.endDate && log.date > week.endDate) continue;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(log.date)) {
+      fallbackSet.add(log.date);
     }
   }
-  return Array.from(dateSet)
-    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
-    .sort();
+  return Array.from(fallbackSet).sort();
 }
 
 /**
@@ -244,9 +253,11 @@ export function getAvailableSummaryMonths(
     }
   }
 
-  for (const log of logs) {
-    if (isLogGraded(log)) {
-      registerDate(log.date);
+  if (sortedWeeks.length === 0) {
+    for (const log of logs) {
+      if (isLogGraded(log)) {
+        registerDate(log.date);
+      }
     }
   }
 

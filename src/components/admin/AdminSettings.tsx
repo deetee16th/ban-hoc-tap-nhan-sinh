@@ -1,5 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  AlertTriangle,
   Check,
   ClipboardCopy,
   Edit3,
@@ -28,8 +30,15 @@ import {
   UserAccount,
   WeekConfig,
 } from '../../types';
-import { formatDateVN, formatShortDateVN } from '../../utils/analytics';
-import { getRoleStandardLabel } from '../../utils/auth';
+import {
+  formatDateVN,
+  formatShortDateVN,
+  getTodayIsoLocal,
+} from '../../utils/analytics';
+import {
+  canDeleteLearningWeek,
+  getRoleStandardLabel,
+} from '../../utils/auth';
 import {
   copyWeekSummaryForGoogleSheets,
   exportWeekToExcel,
@@ -61,6 +70,7 @@ interface AdminSettingsProps {
   onSaveMember: (member: Member) => void;
   onDeleteMember: (memberId: string) => void;
   onSaveWeek: (week: WeekConfig) => void;
+  onDeleteWeek: (weekNumber: number) => Promise<void>;
   onUpdateAccountDetails: (
     accountId: string,
     updates: { displayName: string; password: string }
@@ -93,6 +103,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
   onSaveMember,
   onDeleteMember,
   onSaveWeek,
+  onDeleteWeek,
   onUpdateAccountDetails,
   onCreateAccount,
   onDeleteAccount,
@@ -106,6 +117,9 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [deletingMember, setDeletingMember] = useState<Member | null>(null);
+  const [deletingAccount, setDeletingAccount] = useState<UserAccount | null>(
+    null
+  );
 
   // State quản lý & chỉnh sửa chi tiết tài khoản
   const [revealedAccountIds, setRevealedAccountIds] = useState<
@@ -115,6 +129,20 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
   const [editDisplayNameInput, setEditDisplayNameInput] = useState('');
   const [editPasswordInput, setEditPasswordInput] = useState('');
   const [savingAccountId, setSavingAccountId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!deletingMember && !deletingAccount) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (deletingAccount && savingAccountId !== deletingAccount.id) {
+        setDeletingAccount(null);
+      } else if (deletingMember) {
+        setDeletingMember(null);
+      }
+    };
+    window.addEventListener('keydown', handleKey, true);
+    return () => window.removeEventListener('keydown', handleKey, true);
+  }, [deletingMember, deletingAccount, savingAccountId]);
 
   const [newAccUsername, setNewAccUsername] = useState('');
   const [newAccDisplayName, setNewAccDisplayName] = useState('');
@@ -566,9 +594,13 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <WeekManagerSection
           weeks={weeks}
+          logs={logs}
+          learningHonors={learningHonors}
           selectedWeek={selectedWeek}
+          canDeleteWeek={canDeleteLearningWeek(authLevel)}
           onSelectWeek={onSelectWeek}
           onSaveWeek={onSaveWeek}
+          onDeleteWeek={onDeleteWeek}
           onNotify={onNotify}
         />
 
@@ -583,32 +615,38 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
             </p>
           </div>
 
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 leading-relaxed tabular-nums">
-            Tuần đang chọn xuất:{' '}
-            <strong className="text-slate-900">
-              {currentWeek?.label ?? `Tuần ${selectedWeek}`}
-            </strong>{' '}
-            ({currentWeek?.studyDates.length ?? 0} buổi học). File Excel gồm 5
-            sheet: <code>Tong_hop_tuan</code>, <code>Nhom_1</code>,{' '}
-            <code>Nhom_2</code>, <code>Nhom_3</code>, <code>Nhom_4</code>.
-          </div>
+          {currentWeek ? (
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 leading-relaxed tabular-nums">
+              Tuần đang chọn xuất:{' '}
+              <strong className="text-slate-900">{currentWeek.label}</strong> (
+              {currentWeek.studyDates.length} buổi học). File Excel gồm 5 sheet:{' '}
+              <code>Tong_hop_tuan</code>, <code>Nhom_1</code>,{' '}
+              <code>Nhom_2</code>, <code>Nhom_3</code>, <code>Nhom_4</code>.
+            </div>
+          ) : (
+            <div className="rounded-xl bg-slate-50 border border-dashed border-slate-200 p-3.5 text-xs text-slate-500">
+              Cần tạo ít nhất 1 tuần học để xuất báo cáo Excel hoặc sao chép sang Google Sheets.
+            </div>
+          )}
 
           <div className="space-y-3">
             <button
               type="button"
+              disabled={!currentWeek}
               onClick={handleExportExcel}
-              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm sm:text-base transition-colors"
+              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-sm sm:text-base transition-colors"
             >
               <FileSpreadsheet className="w-5 h-5" />
               <span>
-                Xuất Excel {currentWeek?.label ?? `Tuần ${selectedWeek}`} (.xlsx)
+                Xuất Excel {currentWeek?.label ?? 'tuần học'} (.xlsx)
               </span>
             </button>
 
             <button
               type="button"
+              disabled={!currentWeek}
               onClick={handleCopyGoogleSheets}
-              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm sm:text-base transition-colors"
+              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-bold text-sm sm:text-base transition-colors"
             >
               <ClipboardCopy className="w-5 h-5" />
               <span>Copy dữ liệu cho Google Sheets</span>
@@ -885,22 +923,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
                         <button
                           type="button"
                           disabled={savingAccountId === acc.id}
-                          onClick={async () => {
-                            setSavingAccountId(acc.id);
-                            try {
-                              await onDeleteAccount(acc.id);
-                              onNotify(`Đã xóa tài khoản @${acc.username}.`, 'info');
-                            } catch (err) {
-                              onNotify(
-                                err instanceof Error
-                                  ? err.message
-                                  : 'Không thể xóa tài khoản.',
-                                'info'
-                              );
-                            } finally {
-                              setSavingAccountId(null);
-                            }
-                          }}
+                          onClick={() => setDeletingAccount(acc)}
                           aria-label={`Xóa tài khoản @${acc.username}`}
                           className="min-h-[38px] px-2.5 inline-flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-100 disabled:opacity-50 border border-rose-200 text-rose-700 font-bold text-xs"
                         >
@@ -928,7 +951,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
             isOpen={isModalOpen}
             editingMember={editingMember}
             nextStt={nextStt}
-            defaultJoinedDate={currentWeek?.startDate ?? '2026-11-02'}
+            defaultJoinedDate={currentWeek?.startDate ?? getTodayIsoLocal()}
             groupNames={uiSettings.groupNames}
             onClose={() => setIsModalOpen(false)}
             onSave={(saved) => {
@@ -941,49 +964,149 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
             }}
           />
 
-          {/* Delete Member Confirm Modal */}
-          {deletingMember && (
-            <div
-              className="fixed inset-0 z-50 bg-black/60 dark:bg-black/75 flex items-center justify-center p-4"
-              role="dialog"
-              aria-modal="true"
-            >
-              <div className="bg-surface rounded-2xl border border-slate-200 shadow-elevated max-w-md w-full p-6 space-y-4">
-                <h3 className="text-lg font-extrabold text-slate-900">
-                  Xác nhận xóa thành viên?
-                </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Bạn có chắc chắn muốn xóa{' '}
-                  <span className="font-bold text-slate-900">
-                    {deletingMember.fullName}
-                  </span>{' '}
-                  khỏi{' '}
-                  {getGroupDisplayName(
-                    deletingMember.group,
-                    uiSettings.groupNames
-                  )}
-                  ? Các nhật ký điểm danh gắn với học viên này cũng sẽ được dọn
-                  dẹp.
-                </p>
-                <div className="flex items-center justify-end gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setDeletingMember(null)}
-                    className="px-4 py-2.5 rounded-xl border border-slate-300 bg-surface hover:bg-slate-50 font-bold text-sm text-slate-700"
-                  >
-                    Giữ lại
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirmDeleteMember}
-                    className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm"
-                  >
-                    Xóa thành viên
-                  </button>
+          {/* Delete Member Confirm Modal (Portal z-[90]) */}
+          {deletingMember &&
+            typeof document !== 'undefined' &&
+            createPortal(
+              <div
+                className="fixed inset-0 z-[90] bg-black/60 dark:bg-black/75 flex items-center justify-center p-4"
+                role="dialog"
+                aria-modal="true"
+                onMouseDown={(e) => {
+                  if (e.target === e.currentTarget) setDeletingMember(null);
+                }}
+              >
+                <div
+                  className="bg-surface rounded-2xl border border-slate-200 shadow-elevated max-w-md w-full p-6 space-y-4 text-slate-900"
+                  onMouseDown={(e) => e.stopPropagation()}
+                >
+                  <h3 className="text-lg font-extrabold text-slate-900">
+                    Xác nhận xóa thành viên?
+                  </h3>
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    Bạn có chắc chắn muốn xóa{' '}
+                    <span className="font-bold text-slate-900">
+                      {deletingMember.fullName}
+                    </span>{' '}
+                    khỏi{' '}
+                    {getGroupDisplayName(
+                      deletingMember.group,
+                      uiSettings.groupNames
+                    )}
+                    ? Các nhật ký điểm danh &amp; rèn luyện gắn với học viên này
+                    cũng sẽ được dọn dẹp khỏi danh sách lớp.
+                  </p>
+                  <div className="flex items-center justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setDeletingMember(null)}
+                      className="px-4 py-2.5 rounded-xl border border-slate-300 bg-surface hover:bg-slate-50 font-bold text-sm text-slate-700"
+                    >
+                      Giữ lại
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirmDeleteMember}
+                      className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm"
+                    >
+                      Xóa thành viên
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </div>
-          )}
+              </div>,
+              document.body
+            )}
+
+          {/* Delete Account Confirm Modal (Portal z-[90]) */}
+          {deletingAccount &&
+            onDeleteAccount &&
+            typeof document !== 'undefined' &&
+            createPortal(
+              <div
+                className="fixed inset-0 z-[90] bg-black/60 dark:bg-black/75 flex items-center justify-center p-4"
+                role="dialog"
+                aria-modal="true"
+                onMouseDown={(e) => {
+                  if (
+                    e.target === e.currentTarget &&
+                    savingAccountId !== deletingAccount.id
+                  ) {
+                    setDeletingAccount(null);
+                  }
+                }}
+              >
+                <div
+                  className="bg-surface rounded-2xl border border-slate-200 shadow-elevated max-w-md w-full p-6 space-y-4 text-slate-900"
+                  onMouseDown={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center shrink-0">
+                      <AlertTriangle className="w-5 h-5" strokeWidth={1.85} />
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-extrabold text-slate-900">
+                        Xác nhận xóa tài khoản cán sự?
+                      </h3>
+                      <p className="text-xs font-semibold text-emerald-700">
+                        @{deletingAccount.username} •{' '}
+                        {getRoleStandardLabel(deletingAccount)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    Bạn có chắc chắn muốn xóa tài khoản{' '}
+                    <strong className="text-slate-900">
+                      {deletingAccount.displayName} (@{deletingAccount.username})
+                    </strong>
+                    ? Người dùng đang đăng nhập bằng tài khoản này sẽ không thể
+                    tiếp tục thao tác quản trị.
+                  </p>
+
+                  <div className="flex items-center justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      disabled={savingAccountId === deletingAccount.id}
+                      onClick={() => setDeletingAccount(null)}
+                      className="px-4 py-2.5 rounded-xl border border-slate-300 bg-surface hover:bg-slate-50 font-bold text-sm text-slate-700"
+                    >
+                      Giữ lại
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingAccountId === deletingAccount.id}
+                      onClick={async () => {
+                        const target = deletingAccount;
+                        setSavingAccountId(target.id);
+                        try {
+                          await onDeleteAccount(target.id);
+                          setDeletingAccount(null);
+                          onNotify(
+                            `Đã xóa tài khoản @${target.username}.`,
+                            'info'
+                          );
+                        } catch (err) {
+                          onNotify(
+                            err instanceof Error
+                              ? err.message
+                              : 'Không thể xóa tài khoản.',
+                            'info'
+                          );
+                        } finally {
+                          setSavingAccountId(null);
+                        }
+                      }}
+                      className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white font-bold text-sm"
+                    >
+                      {savingAccountId === deletingAccount.id
+                        ? 'Đang xóa...'
+                        : 'Xác nhận xóa'}
+                    </button>
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )}
         </>
       )}
     </div>

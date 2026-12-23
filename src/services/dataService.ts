@@ -82,6 +82,7 @@ export interface ILearningDataService {
   deleteMember(memberId: string): LearningDataset;
   getWeeks(): WeekConfig[];
   saveWeek(week: WeekConfig): WeekConfig[];
+  deleteWeek(weekNumber: number): Promise<LearningDataset>;
   getLogs(): DailyLog[];
   upsertLog(log: DailyLog): DailyLog[];
   upsertLogsBatch(logsToUpsert: DailyLog[]): DailyLog[];
@@ -1506,18 +1507,190 @@ export class HybridLearningDataService implements ILearningDataService {
     const sorted = normalizeWeekOrder(next);
     writeStorageValue(STORAGE_KEYS.WEEKS, sorted);
 
+    // Đồng bộ lại weekNumber cho các bản ghi daily_logs nằm trong studyDates của tuần vừa lưu
+    if (sortedDates.length > 0) {
+      const dateSet = new Set(sortedDates);
+      const { logs } = this.ensureLogsCache();
+      let logsChanged = false;
+      const realignedLogs = logs.map((l) => {
+        if (dateSet.has(l.date) && l.weekNumber !== normalized.weekNumber) {
+          logsChanged = true;
+          return { ...l, weekNumber: normalized.weekNumber };
+        }
+        return l;
+      });
+      if (logsChanged) {
+        this.setLogsCache(realignedLogs);
+        this.schedulePersistLogs(realignedLogs);
+      }
+      for (const [k, pending] of this.pendingLogUpserts.entries()) {
+        if (
+          dateSet.has(pending.date) &&
+          pending.weekNumber !== normalized.weekNumber
+        ) {
+          this.pendingLogUpserts.set(k, {
+            ...pending,
+            weekNumber: normalized.weekNumber,
+          });
+        }
+      }
+    }
+
     if (supabase) {
-      void supabase
+      const client = supabase;
+      void client
         .from('weeks')
         .upsert([mapWeekToRow(normalized)], { onConflict: 'week_number' })
         .then(({ error }) => {
           if (error) {
             console.warn('[Supabase] Lỗi lưu tuần học:', error.message);
+            return;
+          }
+          if (sortedDates.length > 0) {
+            void client
+              .from('daily_logs')
+              .update({ week_number: normalized.weekNumber })
+              .in('log_date', sortedDates);
           }
         });
     }
 
     return sorted;
+  }
+
+  async deleteWeek(weekNumber: number): Promise<LearningDataset> {
+    const allWeeks = this.getWeeks();
+    const targetWeek = allWeeks.find((w) => w.weekNumber === weekNumber);
+    const nextWeeks = allWeeks.filter((w) => w.weekNumber !== weekNumber);
+
+    // Bản đồ các ngày học thuộc sở hữu của các tuần CÒN LẠI để bảo vệ 100% không bao giờ xóa nhầm log của tuần khác
+    const remainingOwnerByDate = new Map<string, number>();
+    for (const w of nextWeeks) {
+      for (const d of w.studyDates) {
+        if (!remainingOwnerByDate.has(d)) {
+          remainingOwnerByDate.set(d, w.weekNumber);
+        }
+      }
+    }
+
+    const exclusiveDeletedDates = (targetWeek?.studyDates ?? []).filter(
+      (d) => !remainingOwnerByDate.has(d)
+    );
+    const exclusiveDeletedDateSet = new Set(exclusiveDeletedDates);
+
+    if (supabase) {
+      // 1. Giải cứu trước các bản ghi daily_logs đang mang week_number cũ nhưng ngày học thuộc về tuần khác còn lại
+      const rescueDatesByTargetWeek = new Map<number, string[]>();
+      for (const l of this.getLogs()) {
+        if (l.weekNumber !== weekNumber) continue;
+        const rightfulOwner = remainingOwnerByDate.get(l.date);
+        if (rightfulOwner !== undefined && rightfulOwner !== weekNumber) {
+          const list = rescueDatesByTargetWeek.get(rightfulOwner) ?? [];
+          if (!list.includes(l.date)) {
+            list.push(l.date);
+          }
+          rescueDatesByTargetWeek.set(rightfulOwner, list);
+        }
+      }
+      for (const [ownerWeekNum, datesToRescue] of rescueDatesByTargetWeek) {
+        const { error: rescueErr } = await supabase
+          .from('daily_logs')
+          .update({ week_number: ownerWeekNum })
+          .eq('week_number', weekNumber)
+          .in('log_date', datesToRescue);
+        if (rescueErr) {
+          throw new Error(rescueErr.message);
+        }
+      }
+
+      // 2. Xóa các bản ghi thuộc các ngày học độc quyền của tuần bị xóa (phòng trường hợp lệch week_number cũ)
+      if (exclusiveDeletedDates.length > 0) {
+        const { error: cleanDatesErr } = await supabase
+          .from('daily_logs')
+          .delete()
+          .in('log_date', exclusiveDeletedDates);
+        if (cleanDatesErr) {
+          throw new Error(cleanDatesErr.message);
+        }
+      }
+
+      // 3. Xóa tuần trên Supabase (ON DELETE CASCADE tự dọn daily_logs, group_notes, learning_honors còn lại của week_number)
+      const { error } = await supabase
+        .from('weeks')
+        .delete()
+        .eq('week_number', weekNumber);
+      if (error) {
+        throw new Error(error.message);
+      }
+    }
+
+    writeStorageValue(STORAGE_KEYS.WEEKS, nextWeeks);
+
+    for (const [key, pending] of Array.from(this.pendingLogUpserts.entries())) {
+      const rightfulOwner = remainingOwnerByDate.get(pending.date);
+      if (rightfulOwner !== undefined) {
+        if (pending.weekNumber === weekNumber) {
+          this.pendingLogUpserts.set(key, {
+            ...pending,
+            weekNumber: rightfulOwner,
+          });
+        }
+      } else if (
+        pending.weekNumber === weekNumber ||
+        exclusiveDeletedDateSet.has(pending.date)
+      ) {
+        this.pendingLogUpserts.delete(key);
+      }
+    }
+
+    const nextLogs: DailyLog[] = [];
+    for (const l of this.getLogs()) {
+      const rightfulOwner = remainingOwnerByDate.get(l.date);
+      if (rightfulOwner !== undefined) {
+        nextLogs.push(
+          l.weekNumber === weekNumber ? { ...l, weekNumber: rightfulOwner } : l
+        );
+      } else if (
+        l.weekNumber !== weekNumber &&
+        !exclusiveDeletedDateSet.has(l.date)
+      ) {
+        nextLogs.push(l);
+      }
+    }
+
+    this.setLogsCache(nextLogs);
+    if (this.logsStorageTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.logsStorageTimer);
+      this.logsStorageTimer = null;
+    }
+    writeStorageValue(STORAGE_KEYS.LOGS, nextLogs);
+
+    const currentNotes = this.getGroupNotes();
+    const nextGroupNotes: GroupPresentationNoteMap = {};
+    const notePrefix = `${weekNumber}::`;
+    for (const [k, v] of Object.entries(currentNotes)) {
+      if (!k.startsWith(notePrefix)) {
+        nextGroupNotes[k] = v;
+      }
+    }
+    writeStorageValue(STORAGE_KEYS.GROUP_NOTES, nextGroupNotes);
+
+    const nextLearningHonors = this.getLearningHonors().filter(
+      (r) => r.weekNumber !== weekNumber
+    );
+    writeStorageValue(STORAGE_KEYS.LEARNING_HONORS, nextLearningHonors);
+
+    return {
+      members: this.getMembers(),
+      weeks: nextWeeks,
+      logs: nextLogs,
+      accounts: this.getAccounts(),
+      uiSettings: this.getUiSettings(),
+      groupNotes: nextGroupNotes,
+      ptWeeks: this.getPtWeeks(),
+      ptRecords: this.getPtRecords(),
+      learningHonors: nextLearningHonors,
+    };
   }
 
   getLogs(): DailyLog[] {

@@ -1,4 +1,11 @@
-import { DailyLog, GROUPS, GroupId, Member } from '../types';
+import {
+  DailyLog,
+  GROUPS,
+  GroupId,
+  Member,
+  PtWeek,
+  WeekConfig,
+} from '../types';
 
 export interface SlipsBreakdown {
   total: number;
@@ -180,6 +187,86 @@ export function enumerateDatesInRange(
   }
 
   return result;
+}
+
+export function getTodayIsoLocal(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getCurrentWeekMondayIso(referenceIso?: string): string {
+  const baseIso = referenceIso ?? getTodayIsoLocal();
+  const parsed = parseIsoDateParts(baseIso);
+  if (!parsed) return baseIso;
+  const local = new Date(parsed.year, parsed.month - 1, parsed.day);
+  const day = local.getDay(); // 0 = CN, 1 = T2 ... 6 = T7
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  return addDaysToIsoDate(baseIso, diffToMonday);
+}
+
+/**
+ * Chọn tuần học mặc định thông minh:
+ * 1. Ưu tiên tuần đang diễn ra chứa ngày hôm nay (startDate <= today <= endDate)
+ * 2. Nếu không khớp chính xác, lấy tuần gần nhất đã bắt đầu (startDate <= today)
+ * 3. Nếu tất cả các tuần đều ở tương lai (lớp mới chuẩn bị khai giảng), lấy tuần đầu tiên
+ */
+export function pickDefaultWeekNumber(
+  weeks: WeekConfig[],
+  todayIso = getTodayIsoLocal()
+): number {
+  if (weeks.length === 0) return 1;
+  const sorted = [...weeks].sort((a, b) => a.weekNumber - b.weekNumber);
+  const activeToday = sorted.find(
+    (w) => w.startDate <= todayIso && todayIso <= w.endDate
+  );
+  if (activeToday) return activeToday.weekNumber;
+
+  const startedWeeks = sorted.filter((w) => w.startDate <= todayIso);
+  if (startedWeeks.length > 0) {
+    return startedWeeks[startedWeeks.length - 1].weekNumber;
+  }
+  return sorted[0].weekNumber;
+}
+
+export function pickDefaultPtWeekId(
+  ptWeeks: PtWeek[],
+  todayIso = getTodayIsoLocal()
+): string {
+  if (ptWeeks.length === 0) return '';
+  const sorted = [...ptWeeks].sort((a, b) => a.weekNumber - b.weekNumber);
+  const activeToday = sorted.find(
+    (w) => w.startDate <= todayIso && todayIso <= w.endDate
+  );
+  if (activeToday) return activeToday.id;
+
+  const startedWeeks = sorted.filter((w) => w.startDate <= todayIso);
+  if (startedWeeks.length > 0) {
+    return startedWeeks[startedWeeks.length - 1].id;
+  }
+  return sorted[0].id;
+}
+
+/**
+ * Chọn ngày học thuận tiện nhất khi mở Sổ Theo Dõi Ngày:
+ * - Nếu hôm nay là một ngày học trong tuần -> chọn đúng hôm nay
+ * - Nếu không, chọn ngày học gần nhất <= hôm nay trong tuần đó
+ * - Nếu tuần ở tương lai -> chọn buổi đầu tiên của tuần
+ */
+export function pickBestStudyDate(
+  studyDates: string[],
+  todayIso = getTodayIsoLocal()
+): string {
+  if (studyDates.length === 0) return '';
+  const sorted = [...studyDates].sort();
+  if (sorted.includes(todayIso)) return todayIso;
+  const pastOrToday = sorted.filter((d) => d <= todayIso);
+  if (pastOrToday.length > 0) {
+    return pastOrToday[pastOrToday.length - 1];
+  }
+  return sorted[0];
 }
 
 // ================= Vòng đời học viên =================
@@ -609,6 +696,7 @@ export function computeWeeklyInsights(
         log.camera === 'Không'
       ) {
         cameraOffCount += 1;
+        hasSlip = true;
       }
 
       if (hasSlip) {
@@ -623,7 +711,8 @@ export function computeWeeklyInsights(
       }
     }
 
-    const totalSlips = lateCount + absentCount + homeworkSlipCount;
+    const totalSlips =
+      lateCount + absentCount + homeworkSlipCount + cameraOffCount;
     if (totalSlips >= 2) {
       supportNeeded.push({
         member,

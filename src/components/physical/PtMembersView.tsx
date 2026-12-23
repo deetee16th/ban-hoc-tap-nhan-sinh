@@ -1,6 +1,7 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  AlertTriangle,
   Calendar,
   Check,
   Edit3,
@@ -30,7 +31,11 @@ import {
   ROLE_OPTIONS,
   UiSettings,
 } from '../../types';
-import { formatDateVN, formatShortDateVN } from '../../utils/analytics';
+import {
+  formatDateVN,
+  formatShortDateVN,
+  getTodayIsoLocal,
+} from '../../utils/analytics';
 import { canManagePt } from '../../utils/auth';
 import {
   compressAvatarImageFile,
@@ -57,6 +62,8 @@ interface PtMembersViewProps {
   onDeleteRecordFromWeek: (weekId: string, memberId: string) => Promise<void>;
   onOpenCreateWeek: () => void;
   onOpenEditWeek: (week: PtWeek) => void;
+  canDeleteWeek: boolean;
+  onDeleteWeek: (weekId: string) => Promise<void>;
   onSyncMembers: (weekId: string) => Promise<void>;
   onSavePtSystemSettings: (input: {
     cohortName: string;
@@ -83,6 +90,8 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
   onDeleteRecordFromWeek,
   onOpenCreateWeek,
   onOpenEditWeek,
+  canDeleteWeek,
+  onDeleteWeek,
   onSyncMembers,
   onSavePtSystemSettings,
   onTogglePhysicalPrevHonors,
@@ -123,11 +132,38 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
   // Modal xác nhận xóa thành viên
   const [deletingMember, setDeletingMember] = useState<Member | null>(null);
 
+  // Modal xác nhận xóa tuần thể chất
+  const [confirmDeletingWeek, setConfirmDeletingWeek] = useState<PtWeek | null>(
+    null
+  );
+  const [deletingWeekLoading, setDeletingWeekLoading] = useState(false);
+
   // Modal xác nhận khi chuyển sang Tạm nghỉ mà tuần hiện tại đang 0 km
   const [pausePrompt, setPausePrompt] = useState<{
     member: Member;
     latestWeek: PtWeek;
   } | null>(null);
+
+  useEffect(() => {
+    if (!deletingMember && !confirmDeletingWeek && !pausePrompt) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (confirmDeletingWeek && !deletingWeekLoading) {
+        setConfirmDeletingWeek(null);
+      } else if (deletingMember) {
+        setDeletingMember(null);
+      } else if (pausePrompt) {
+        setPausePrompt(null);
+      }
+    };
+    window.addEventListener('keydown', handleKey, true);
+    return () => window.removeEventListener('keydown', handleKey, true);
+  }, [
+    deletingMember,
+    confirmDeletingWeek,
+    deletingWeekLoading,
+    pausePrompt,
+  ]);
 
   const orderedWeeks = useMemo(
     () => [...ptWeeks].sort((a, b) => a.weekNumber - b.weekNumber),
@@ -187,7 +223,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
   }, [members, groupFilter, activeFilter, goalFilter, searchTerm]);
 
   const openAddModal = () => {
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = getTodayIsoLocal();
     setEditingMember(null);
     setFullNameInput('');
     setSttInput(nextStt);
@@ -207,9 +243,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
     setSttInput(member.stt);
     setGroupInput(member.group);
     setRoleInput(member.role);
-    setJoinedDateInput(
-      member.joinedDate || new Date().toISOString().slice(0, 10)
-    );
+    setJoinedDateInput(member.joinedDate || getTodayIsoLocal());
     setGoalInput(member.finalGoal ?? '');
     setIsActiveInput(member.isActive !== false);
     setAvatarUrlInput(member.avatarUrl ?? '');
@@ -287,7 +321,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
       return;
     }
     const parsedStt = Math.max(1, Number(sttInput) || nextStt);
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = getTodayIsoLocal();
 
     const wasActive = editingMember ? editingMember.isActive !== false : false;
     const saved: Member = {
@@ -367,6 +401,24 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
       await onSyncMembers(weekId);
     } finally {
       setSyncingWeekId(null);
+    }
+  };
+
+  const handleConfirmDeletePtWeek = async () => {
+    if (!confirmDeletingWeek || deletingWeekLoading) return;
+    setDeletingWeekLoading(true);
+    try {
+      const targetTitle = confirmDeletingWeek.title;
+      await onDeleteWeek(confirmDeletingWeek.id);
+      setConfirmDeletingWeek(null);
+      onNotify(`Đã xóa ${targetTitle} khỏi danh sách tuần thể chất.`, 'info');
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Không thể xóa tuần thể chất.',
+        'info'
+      );
+    } finally {
+      setDeletingWeekLoading(false);
     }
   };
 
@@ -841,6 +893,20 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                             />
                             <span>Đồng bộ HV</span>
                           </button>
+                          {canDeleteWeek && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeletingWeek(w)}
+                              aria-label={`Xóa ${w.title}`}
+                              className="tap-compact h-8 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-xs inline-flex items-center gap-1 transition-colors"
+                            >
+                              <Trash2
+                                className="w-3.5 h-3.5"
+                                strokeWidth={1.75}
+                              />
+                              <span>Xóa</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -1251,6 +1317,118 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                 </button>
               </div>
             </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal Xác Nhận Xóa Tuần Thể Chất (Portal z-[90]) */}
+      {confirmDeletingWeek &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[90] bg-black/60 dark:bg-black/75 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-delete-pt-week-title"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !deletingWeekLoading) {
+                setConfirmDeletingWeek(null);
+              }
+            }}
+          >
+            {(() => {
+              const weekRecords = ptRecords.filter(
+                (r) => r.weekId === confirmDeletingWeek.id
+              );
+              const recordedCount = weekRecords.filter(
+                (r) =>
+                  r.totalKm > 0 ||
+                  r.nominationStatus !== 'none' ||
+                  r.status !== 'Chưa đạt' ||
+                  r.note.trim().length > 0
+              ).length;
+
+              return (
+                <div
+                  className="bg-surface border border-slate-200 rounded-2xl shadow-elevated w-full max-w-md p-5 sm:p-6 space-y-4 text-slate-900"
+                  onMouseDown={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center shrink-0">
+                        <AlertTriangle
+                          className="w-5 h-5"
+                          strokeWidth={1.85}
+                        />
+                      </div>
+                      <div>
+                        <h3
+                          id="confirm-delete-pt-week-title"
+                          className="text-base sm:text-lg font-extrabold text-slate-900"
+                        >
+                          Xác nhận xóa {confirmDeletingWeek.title}?
+                        </h3>
+                        <p className="text-xs text-slate-500 tabular-nums">
+                          {formatDateVN(confirmDeletingWeek.startDate)} –{' '}
+                          {formatDateVN(confirmDeletingWeek.endDate)} •{' '}
+                          {weekRecords.length} học viên trong danh sách
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={deletingWeekLoading}
+                      onClick={() => setConfirmDeletingWeek(null)}
+                      aria-label="Đóng"
+                      className="tap-compact p-1.5 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {recordedCount > 0 ? (
+                    <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs sm:text-sm text-rose-900 leading-relaxed tabular-nums">
+                      <strong>Cảnh báo mất dữ liệu:</strong> Tuần này đã có{' '}
+                      <strong>
+                        {recordedCount} học viên nhập KM / đánh giá / đề xuất vinh danh
+                      </strong>
+                      . Khi xóa tuần, toàn bộ số liệu của{' '}
+                      <strong>{confirmDeletingWeek.title}</strong> sẽ bị xóa vĩnh viễn.
+                    </div>
+                  ) : (
+                    <div className="rounded-xl bg-teal-50/70 border border-teal-200 p-3.5 text-xs sm:text-sm text-teal-900 leading-relaxed">
+                      <strong>An toàn để xóa:</strong>{' '}
+                      {confirmDeletingWeek.title} hiện{' '}
+                      <strong>chưa có học viên nào nhập KM hay đánh giá</strong>{' '}
+                      (0 bản ghi có số liệu). Bạn có thể yên tâm xóa nếu vừa tạo nhầm tuần.
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200">
+                    <button
+                      type="button"
+                      disabled={deletingWeekLoading}
+                      onClick={() => setConfirmDeletingWeek(null)}
+                      className="px-4 py-2.5 rounded-xl border border-slate-300 bg-surface hover:bg-slate-50 text-slate-700 font-bold text-xs sm:text-sm"
+                    >
+                      Giữ lại tuần
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingWeekLoading}
+                      onClick={() => void handleConfirmDeletePtWeek()}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#B53649] hover:bg-[#962B3C] disabled:opacity-60 text-white font-bold text-xs sm:text-sm transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                      <span>
+                        {deletingWeekLoading
+                          ? 'Đang xóa...'
+                          : `Xác nhận xóa ${confirmDeletingWeek.title}`}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>,
           document.body
         )}

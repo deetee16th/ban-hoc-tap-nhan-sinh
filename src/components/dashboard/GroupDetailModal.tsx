@@ -9,11 +9,8 @@ import {
   Member,
   WeekConfig,
 } from '../../types';
-import {
-  formatDateVN,
-  isLogGraded,
-  isMemberActiveInWeek,
-} from '../../utils/analytics';
+import { formatDateVN, isMemberActiveInWeek } from '../../utils/analytics';
+import { resolveEffectiveWeekDates } from '../../utils/summaryAnalytics';
 import { FamiliarFacesTimeline } from './FamiliarFacesTimeline';
 
 interface GroupDetailModalProps {
@@ -93,13 +90,7 @@ export const GroupDetailModal: React.FC<GroupDetailModalProps> = ({
 
   const effectiveDates = useMemo(() => {
     if (!week) return [];
-    const dateSet = new Set<string>(week.studyDates ?? []);
-    for (const log of logs) {
-      if (log.weekNumber === week.weekNumber && isLogGraded(log)) {
-        dateSet.add(log.date);
-      }
-    }
-    return Array.from(dateSet).sort();
+    return resolveEffectiveWeekDates(week, logs);
   }, [week, logs]);
 
   const groupMembers = useMemo(() => {

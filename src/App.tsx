@@ -29,7 +29,11 @@ import {
   UserAccount,
   WeekConfig,
 } from './types';
-import { computeWeeklyDashboard } from './utils/analytics';
+import {
+  computeWeeklyDashboard,
+  pickDefaultPtWeekId,
+  pickDefaultWeekNumber,
+} from './utils/analytics';
 import {
   canAccessPtManageTab,
   canManagePtSettings,
@@ -84,17 +88,16 @@ export function App() {
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
   const [ptSubTab, setPtSubTab] = useState<PtSubTabId>('tracker');
 
-  // Tuần đang chọn của từng phân hệ
-  const [selectedWeek, setSelectedWeek] = useState<number>(() => {
-    const latest = initialData.weeks[initialData.weeks.length - 1];
-    return latest ? latest.weekNumber : 1;
-  });
-  const [selectedPtWeekId, setSelectedPtWeekId] = useState<string>(() => {
-    const sorted = [...initialData.ptWeeks].sort(
-      (a, b) => a.weekNumber - b.weekNumber
-    );
-    return sorted[sorted.length - 1]?.id ?? '';
-  });
+  // Tuần đang chọn của từng phân hệ (ưu tiên tuần đang diễn ra theo ngày hôm nay)
+  const hadInitialWeeksRef = useRef(initialData.weeks.length > 0);
+  const hadInitialPtWeeksRef = useRef(initialData.ptWeeks.length > 0);
+
+  const [selectedWeek, setSelectedWeek] = useState<number>(() =>
+    pickDefaultWeekNumber(initialData.weeks)
+  );
+  const [selectedPtWeekId, setSelectedPtWeekId] = useState<string>(() =>
+    pickDefaultPtWeekId(initialData.ptWeeks)
+  );
 
   // Trình chiếu Zoom cho Học Tập & Thể Chất
   const [isLearningPresentation, setIsLearningPresentation] = useState(false);
@@ -208,22 +211,33 @@ export function App() {
       setLearningHonors(dataset.learningHonors);
 
       if (dataset.weeks.length > 0) {
+        const shouldPickSmartDefault = !hadInitialWeeksRef.current;
+        hadInitialWeeksRef.current = true;
         setSelectedWeek((prev) => {
+          if (shouldPickSmartDefault) {
+            return pickDefaultWeekNumber(dataset.weeks);
+          }
           const exists = dataset.weeks.some((w) => w.weekNumber === prev);
           if (exists) return prev;
-          return dataset.weeks[dataset.weeks.length - 1].weekNumber;
+          return pickDefaultWeekNumber(dataset.weeks);
         });
+      } else {
+        hadInitialWeeksRef.current = false;
       }
 
       if (dataset.ptWeeks.length > 0) {
+        const shouldPickSmartPtDefault = !hadInitialPtWeeksRef.current;
+        hadInitialPtWeeksRef.current = true;
         setSelectedPtWeekId((prev) => {
+          if (shouldPickSmartPtDefault) {
+            return pickDefaultPtWeekId(dataset.ptWeeks);
+          }
           const exists = dataset.ptWeeks.some((w) => w.id === prev);
           if (exists) return prev;
-          const sorted = [...dataset.ptWeeks].sort(
-            (a, b) => a.weekNumber - b.weekNumber
-          );
-          return sorted[sorted.length - 1].id;
+          return pickDefaultPtWeekId(dataset.ptWeeks);
         });
+      } else {
+        hadInitialPtWeeksRef.current = false;
       }
 
       const activeSession = dataService.getAuthSession();
@@ -518,6 +532,22 @@ export function App() {
   const handleSaveWeek = useCallback((week: WeekConfig) => {
     const updatedWeeks = dataService.saveWeek(week);
     setWeeks(updatedWeeks);
+    setLogs(dataService.getLogs());
+  }, []);
+
+  const handleDeleteWeek = useCallback(async (weekNumber: number) => {
+    const updated = await dataService.deleteWeek(weekNumber);
+    setWeeks(updated.weeks);
+    setLogs(updated.logs);
+    setGroupNotes(updated.groupNotes);
+    setLearningHonors(updated.learningHonors);
+    if (updated.weeks.length > 0) {
+      setSelectedWeek((prev) =>
+        updated.weeks.some((w) => w.weekNumber === prev)
+          ? prev
+          : pickDefaultWeekNumber(updated.weeks)
+      );
+    }
   }, []);
 
   const handleUpdateAccountDetails = async (
@@ -872,6 +902,7 @@ export function App() {
                 onSaveMember={handleSaveMember}
                 onDeleteMember={handleDeleteMember}
                 onSaveWeek={handleSaveWeek}
+                onDeleteWeek={handleDeleteWeek}
                 onUpdateAccountDetails={handleUpdateAccountDetails}
                 onCreateAccount={handleCreateAccount}
                 onDeleteAccount={handleDeleteAccount}

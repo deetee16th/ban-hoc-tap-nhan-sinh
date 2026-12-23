@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar, Check, Trash2, X } from 'lucide-react';
-import { PtWeek } from '../../types';
+import { PtWeek, PtWeeklyRecord } from '../../types';
 import { addDaysToIsoDate } from '../../utils/analytics';
 import { computeNextPtWeekDefaults } from '../../utils/ptAnalytics';
 
@@ -10,6 +10,7 @@ interface PtWeekFormModalProps {
   mode: 'create' | 'edit';
   existingWeeks: PtWeek[];
   editingWeek: PtWeek | null;
+  ptRecords?: PtWeeklyRecord[];
   canDelete: boolean;
   onClose: () => void;
   onSaveCreate: (input: {
@@ -27,6 +28,7 @@ export const PtWeekFormModal: React.FC<PtWeekFormModalProps> = ({
   mode,
   existingWeeks,
   editingWeek,
+  ptRecords = [],
   canDelete,
   onClose,
   onSaveCreate,
@@ -307,32 +309,63 @@ export const PtWeekFormModal: React.FC<PtWeekFormModalProps> = ({
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-600 hover:underline"
                 >
                   <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  <span>Xóa tuần này</span>
+                  <span>Xóa tuần này...</span>
                 </button>
               ) : (
-                <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 space-y-2">
-                  <p className="text-xs font-semibold text-rose-800">
-                    Xóa {editingWeek.title} sẽ xóa toàn bộ dữ liệu KM của tuần này. Bạn chắc chắn?
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => void handleConfirmDelete()}
-                      className="px-3 py-1.5 rounded-lg bg-[#B53649] hover:bg-[#962B3C] text-white font-bold text-xs"
-                    >
-                      Xác nhận xóa
-                    </button>
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => setConfirmDelete(false)}
-                      className="px-3 py-1.5 rounded-lg bg-surface border border-slate-300 text-slate-700 font-bold text-xs"
-                    >
-                      Hủy
-                    </button>
-                  </div>
-                </div>
+                (() => {
+                  const weekRecords = ptRecords.filter(
+                    (r) => r.weekId === editingWeek.id
+                  );
+                  const recordedCount = weekRecords.filter(
+                    (r) =>
+                      r.totalKm > 0 ||
+                      r.nominationStatus !== 'none' ||
+                      r.status !== 'Chưa đạt' ||
+                      r.note.trim().length > 0
+                  ).length;
+
+                  return (
+                    <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 space-y-2.5">
+                      <p className="text-xs font-semibold text-rose-900 leading-relaxed tabular-nums">
+                        {recordedCount > 0 ? (
+                          <>
+                            <strong>Cảnh báo:</strong> {editingWeek.title} đã có{' '}
+                            <strong>
+                              {recordedCount} học viên nhập dữ liệu KM / đánh giá
+                            </strong>
+                            . Xóa tuần sẽ xóa vĩnh viễn toàn bộ số liệu của tuần này.
+                          </>
+                        ) : (
+                          <>
+                            <strong>An toàn để xóa:</strong> {editingWeek.title}{' '}
+                            chưa có học viên nào nhập KM (0 bản ghi có số liệu). Bạn chắc chắn muốn xóa tuần này?
+                          </>
+                        )}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => void handleConfirmDelete()}
+                          className="px-3 py-1.5 rounded-lg bg-[#B53649] hover:bg-[#962B3C] text-white font-bold text-xs inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          <span>
+                            {submitting ? 'Đang xóa...' : 'Xác nhận xóa tuần'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => setConfirmDelete(false)}
+                          className="px-3 py-1.5 rounded-lg bg-surface border border-slate-300 text-slate-700 font-bold text-xs"
+                        >
+                          Giữ lại
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()
               )}
             </div>
           )}

@@ -47,6 +47,10 @@ export function canApproveLearningHonor(level: AuthLevel): boolean {
   return level === 'admin' || level === 'banhoctap';
 }
 
+export function canDeleteLearningWeek(level: AuthLevel): boolean {
+  return level === 'admin' || level === 'banhoctap';
+}
+
 export function canNominateLearningMember(
   level: AuthLevel,
   lockedGroup: GroupId | null,
@@ -109,7 +113,7 @@ export function canManagePt(level: AuthLevel): boolean {
 }
 
 export function canDeletePtWeek(level: AuthLevel): boolean {
-  return level === 'admin';
+  return level === 'admin' || level === 'banthechat';
 }
 
 export function canManagePtSettings(level: AuthLevel): boolean {

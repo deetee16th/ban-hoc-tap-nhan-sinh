@@ -158,6 +158,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       status,
       joinedDate,
       finalGoal: editingMember?.finalGoal ?? '',
+      isActive:
+        status === 'inactive' ? false : (editingMember?.isActive ?? true),
       avatarUrl: avatarUrl.trim(),
     };
 

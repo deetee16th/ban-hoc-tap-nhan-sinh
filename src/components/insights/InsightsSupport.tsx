@@ -102,15 +102,20 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
             <select
               aria-label="Chọn tuần xem điểm sáng"
               value={selectedWeek}
+              disabled={weeks.length === 0}
               onChange={(e) => onSelectWeek(Number(e.target.value))}
-              className="w-full sm:w-auto max-w-full min-w-0 min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-bold text-sm sm:text-base"
+              className="w-full sm:w-auto max-w-full min-w-0 min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-bold text-sm sm:text-base disabled:opacity-60"
             >
-              {weeks.map((w) => (
-                <option key={w.weekNumber} value={w.weekNumber}>
-                  {w.label}
-                  {w.topic ? ` — ${w.topic}` : ''}
-                </option>
-              ))}
+              {weeks.length === 0 ? (
+                <option value={selectedWeek}>Chưa có tuần học</option>
+              ) : (
+                weeks.map((w) => (
+                  <option key={w.weekNumber} value={w.weekNumber}>
+                    {w.label}
+                    {w.topic ? ` — ${w.topic}` : ''}
+                  </option>
+                ))
+              )}
             </select>
 
             <div className="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80">
@@ -160,7 +165,8 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
           {filteredHighlights.length === 0 ? (
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-8 text-center">
               <p className="text-sm sm:text-base font-medium text-slate-500">
-                Chưa có nhận xét điểm sáng nào trong {currentWeek?.label}. Cán sự có thể nhập ở ô “Nhận xét &amp; Đánh giá bài” tại Sub-tab Chấm Bài Tối.
+                Chưa có nhận xét điểm sáng nào trong{' '}
+                {currentWeek?.label ?? 'tuần này'}. Cán sự có thể nhập ở ô “Nhận xét &amp; Đánh giá bài” tại Sub-tab Chấm Bài Tối.
               </p>
             </div>
           ) : (
@@ -214,7 +220,7 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
               Góc Cần Trợ Lực ({filteredSupport.length})
             </h2>
             <p className="text-sm text-slate-500 mt-0.5">
-              Thành viên có từ 2 lượt vắng / muộn / thiếu bài để nhóm hỏi thăm
+              Thành viên có từ 2 lượt vắng / muộn / tắt cam / thiếu bài để nhóm hỏi thăm
             </p>
           </div>
 
@@ -266,6 +272,11 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
                           Vào muộn: {item.lateCount}
                         </span>
                       )}
+                      {item.cameraOffCount > 0 && (
+                        <span className="px-2.5 py-1 rounded-lg bg-sky-50 text-sky-800 border border-sky-200">
+                          Tắt cam: {item.cameraOffCount}
+                        </span>
+                      )}
                       {item.homeworkSlipCount > 0 && (
                         <span className="px-2.5 py-1 rounded-lg bg-orange-50 text-orange-800 border border-orange-200">
                           Bài tập chưa đúng hạn: {item.homeworkSlipCount}
@@ -284,7 +295,13 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
                               Ngày {formatShortDateVN(entry.date)}
                             </span>
                             <span className="text-slate-500 font-medium">
-                              {entry.attendance} • Bài: {entry.homework}
+                              {entry.attendance}
+                              {entry.camera === 'Không' &&
+                              entry.attendance !== 'Vắng' &&
+                              entry.attendance !== 'Vắng CP'
+                                ? ' • Tắt cam'
+                                : ''}{' '}
+                              • Bài: {entry.homework}
                             </span>
                           </div>
                           {entry.morningNote && (
