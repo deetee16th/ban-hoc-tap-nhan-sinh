@@ -14,6 +14,7 @@ import {
   AttendanceStatus,
   AuthLevel,
   CameraStatus,
+  ClassBackupSnapshot,
   DailyLog,
   DEFAULT_UI_SETTINGS,
   FINAL_GOAL_OPTIONS,
@@ -22,6 +23,7 @@ import {
   GroupId,
   GroupPresentationNoteMap,
   HomeworkStatus,
+  isSafeHttpUrl,
   LearningHonorRecord,
   Member,
   MemberRole,
@@ -61,7 +63,12 @@ export interface LearningDataset {
 export interface AuthSession {
   accountId: string;
   username: string;
-  password: string;
+  /** Chỉ sử dụng khi chạy chế độ Local Fallback (không có Supabase). */
+  password?: string;
+  /** Token phiên ngẫu nhiên 256-bit (chỉ lưu hash SHA-256 trên Supabase). */
+  sessionToken?: string;
+  /** Phiên bản phiên để tự đăng xuất tức thì qua Realtime khi Admin đổi mật khẩu. */
+  sessionVersion?: number;
   displayName?: string;
   role?: AccountRole;
   group_id?: number | null;
@@ -75,7 +82,11 @@ export interface ILearningDataService {
   syncFromRemote(): Promise<LearningDataset | null>;
   subscribeToRealtime(
     onUpdate: (dataset: LearningDataset) => void,
-    onAccountRealtimeUpdate?: (updatedAccount: UserAccount) => void
+    onSessionVersionChange?: (payload: {
+      username: string;
+      sessionVersion: number | null;
+      deleted: boolean;
+    }) => void
   ): () => void;
   getMembers(): Member[];
   saveMember(member: Member): Member[];
@@ -88,9 +99,10 @@ export interface ILearningDataService {
   upsertLogsBatch(logsToUpsert: DailyLog[]): DailyLog[];
   getAccounts(): UserAccount[];
   authenticate(username: string, password: string): Promise<UserAccount | null>;
+  logout(): Promise<void>;
   updateAccountDetails(
     accountId: string,
-    updates: { displayName: string; password: string }
+    updates: { displayName: string; newPassword?: string }
   ): Promise<UserAccount[]>;
   updateAccountPassword(
     accountId: string,
@@ -105,7 +117,10 @@ export interface ILearningDataService {
   }): Promise<UserAccount[]>;
   deleteAccount(accountId: string): Promise<UserAccount[]>;
   getAuthSession(): AuthSession | null;
-  setAuthSession(account: UserAccount | null): void;
+  setAuthSession(
+    account: UserAccount | null,
+    meta?: { sessionToken?: string; sessionVersion?: number }
+  ): void;
   getLoggedInAccount(): UserAccount | null;
   verifySessionWithRemote(): Promise<{
     isValid: boolean;
@@ -165,6 +180,10 @@ export interface ILearningDataService {
     },
     actorRole: AuthLevel
   ): Promise<LearningHonorRecord[]>;
+  buildFullBackupSnapshot(): Promise<ClassBackupSnapshot>;
+  restoreFromBackupSnapshot(
+    snapshot: ClassBackupSnapshot
+  ): Promise<LearningDataset>;
 }
 
 const STORAGE_KEYS = {
@@ -277,7 +296,7 @@ interface GroupNoteRow {
 interface AccountRow {
   id?: string | number;
   username: string;
-  password: string;
+  password?: string;
   name?: string | null;
   display_name?: string | null;
   displayName?: string | null;
@@ -286,6 +305,22 @@ interface AccountRow {
   groupId?: string | number | null;
   assigned_group?: string | number | null;
   assignedGroup?: string | number | null;
+  session_version?: number | null;
+}
+
+interface SecLoginResult {
+  ok: boolean;
+  locked?: boolean;
+  error?: string;
+  token?: string;
+  session_version?: number;
+  account?: AccountRow;
+}
+
+interface SecVerifyResult {
+  valid: boolean;
+  session_version?: number;
+  account?: AccountRow;
 }
 
 function cloneSeedMembers(): Member[] {
@@ -524,24 +559,6 @@ function mapMemberToRow(member: Member): MemberRow {
   };
 }
 
-function mapMemberToLegacyRow(
-  member: Member
-): Omit<MemberRow, 'final_goal' | 'is_active' | 'avatar_url'> {
-  return {
-    id: member.id,
-    stt: member.stt,
-    full_name: member.fullName,
-    group_code: member.group,
-    role: member.role,
-    status: member.status,
-    joined_date: member.joinedDate,
-    inactive_date:
-      member.status === 'inactive' && member.inactiveDate
-        ? member.inactiveDate
-        : null,
-  };
-}
-
 function mapRowToPtWeek(row: PtWeekRow): PtWeek {
   return {
     id: String(row.id),
@@ -764,36 +781,26 @@ function mapRowToAccount(row: AccountRow): UserAccount {
   };
 }
 
-function mergeRemoteAccounts(rows: AccountRow[]): UserAccount[] {
-  const mappedRows = rows.map(mapRowToAccount);
-  const mergedFromSeed = SEED_ACCOUNTS.map((seed) => {
-    const matched = mappedRows.find(
-      (r) =>
-        r.username.toLowerCase() === seed.username.toLowerCase() ||
-        r.id === seed.id
-    );
-    return matched ? { ...matched } : { ...seed };
-  });
-
-  const extraAccounts = mappedRows.filter(
-    (r) =>
-      !SEED_ACCOUNTS.some(
-        (seed) =>
-          seed.username.toLowerCase() === r.username.toLowerCase() ||
-          seed.id === r.id
-      )
+function isValidBackupObject(raw: unknown): raw is ClassBackupSnapshot {
+  if (!raw || typeof raw !== 'object') return false;
+  const obj = raw as Partial<ClassBackupSnapshot>;
+  if (obj.format !== 'nhan-sinh-class-backup' || obj.version !== 1) return false;
+  if (!obj.data || typeof obj.data !== 'object') return false;
+  const d = obj.data;
+  return (
+    Array.isArray(d.members) &&
+    Array.isArray(d.weeks) &&
+    Array.isArray(d.dailyLogs) &&
+    Array.isArray(d.ptWeeks) &&
+    Array.isArray(d.ptRecords)
   );
-
-  return [...mergedFromSeed, ...extraAccounts];
 }
 
 /**
- * Triển khai Hybrid DataService:
- * - Khi có cấu hình VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY: luôn ưu tiên đọc/ghi
- *   trực tiếp từ Supabase PostgreSQL và lắng nghe đồng bộ thời gian thực (Realtime),
- *   tuyệt đối không tự ý ghi đè dữ liệu mẫu cứng (seed data) lên database thật.
- * - Khi chưa cấu hình biến môi trường: tự động fallback về localStorage để không
- *   bao giờ xảy ra lỗi màn hình trắng.
+ * Triển khai Hybrid DataService (Bảo mật Phương án A):
+ * - Sử dụng Bcrypt + Session Token SHA-256 trên Supabase (không lưu mật khẩu gốc ở localStorage).
+ * - Khi có cấu hình Supabase: mọi thao tác Ghi/Xóa đi qua hàm RPC `sec_*` kiểm tra quyền cứng tại Postgres.
+ * - Khi chưa cấu hình biến môi trường: tự động fallback về localStorage để chạy thử an toàn.
  */
 export class HybridLearningDataService implements ILearningDataService {
   private logsCache: DailyLog[] | null = null;
@@ -803,6 +810,11 @@ export class HybridLearningDataService implements ILearningDataService {
   private logNetworkFlushTimer: number | null = null;
   private recentLocalLogTs = new Map<string, number>();
   private recentLocalPtTs = new Map<string, number>();
+
+  private requireSessionToken(): string {
+    const token = this.getAuthSession()?.sessionToken?.trim() ?? '';
+    return token;
+  }
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -817,11 +829,15 @@ export class HybridLearningDataService implements ILearningDataService {
             window.clearTimeout(this.logNetworkFlushTimer);
             this.logNetworkFlushTimer = null;
           }
+          const token = this.requireSessionToken();
           const batch = Array.from(this.pendingLogUpserts.values());
           this.pendingLogUpserts.clear();
-          void supabase.from('daily_logs').upsert(batch.map(mapLogToRow), {
-            onConflict: 'log_date,member_id',
-          });
+          if (token) {
+            void supabase.rpc('sec_upsert_daily_logs', {
+              p_token: token,
+              p_logs: batch.map(mapLogToRow),
+            });
+          }
         }
       };
       window.addEventListener('pagehide', flushNow);
@@ -902,10 +918,13 @@ export class HybridLearningDataService implements ILearningDataService {
         this.recentLocalLogTs.set(`${item.date}::${item.memberId}`, now);
       }
 
+      const token = this.requireSessionToken();
+      if (!token) return;
+
       void supabase
-        .from('daily_logs')
-        .upsert(batch.map(mapLogToRow), {
-          onConflict: 'log_date,member_id',
+        .rpc('sec_upsert_daily_logs', {
+          p_token: token,
+          p_logs: batch.map(mapLogToRow),
         })
         .then(({ error }) => {
           if (error) {
@@ -941,11 +960,14 @@ export class HybridLearningDataService implements ILearningDataService {
 
     try {
       const activeSession = this.getAuthSession();
+      const sessionToken = activeSession?.sessionToken?.trim() ?? '';
       const sessionRole = activeSession
         ? normalizeAccountRole(activeSession.role, activeSession.username)
         : 'guest';
       const canReadGameshowUrl =
-        sessionRole === 'admin' || sessionRole === 'banthechat';
+        Boolean(sessionToken) &&
+        (sessionRole === 'admin' || sessionRole === 'banthechat');
+      const isAdminSession = Boolean(sessionToken) && sessionRole === 'admin';
 
       const [
         membersRes,
@@ -953,7 +975,6 @@ export class HybridLearningDataService implements ILearningDataService {
         logsRes,
         settingsRes,
         notesRes,
-        accountsRes,
         ptWeeksRes,
         ptRecordsRes,
         learningHonorsRes,
@@ -975,7 +996,6 @@ export class HybridLearningDataService implements ILearningDataService {
           .eq('id', 'default')
           .maybeSingle(),
         supabase.from('group_notes').select('*'),
-        supabase.from('app_accounts').select('*'),
         supabase
           .from('pt_weeks')
           .select('*')
@@ -1020,43 +1040,45 @@ export class HybridLearningDataService implements ILearningDataService {
       }
 
       let resolvedGameshowUrl = '';
-      if (canReadGameshowUrl && activeSession) {
+      if (canReadGameshowUrl) {
         try {
           const { data: urlData, error: urlErr } = await supabase.rpc(
-            'get_pt_gameshow_url',
-            {
-              p_username: activeSession.username,
-              p_password: activeSession.password,
-            }
+            'sec_get_pt_gameshow_url',
+            { p_token: sessionToken }
           );
           if (!urlErr && typeof urlData === 'string') {
             resolvedGameshowUrl = urlData.trim();
-          } else if (urlErr) {
-            const directRes = await supabase
-              .from('app_settings')
-              .select('gameshow_url')
-              .eq('id', 'default')
-              .maybeSingle();
-            if (!directRes.error && directRes.data) {
-              resolvedGameshowUrl = String(
-                (directRes.data as { gameshow_url?: string | null })
-                  .gameshow_url ?? ''
-              ).trim();
-            }
           }
         } catch {
           // ignore
         }
       }
 
-      let accounts = this.getAccounts();
-      if (
-        !accountsRes.error &&
-        Array.isArray(accountsRes.data) &&
-        accountsRes.data.length > 0
-      ) {
-        accounts = mergeRemoteAccounts(accountsRes.data as AccountRow[]);
-        writeStorageValue(STORAGE_KEYS.ACCOUNTS, accounts);
+      // Tuyệt đối không tải bảng app_accounts về máy khách hoặc cán sự thường.
+      // Chỉ duy nhất phiên Admin hợp lệ mới được nhận danh sách tài khoản (không bao giờ có cột password).
+      let accounts: UserAccount[] = [];
+      if (isAdminSession) {
+        try {
+          const { data: adminAccList, error: adminAccErr } = await supabase.rpc(
+            'sec_admin_list_accounts',
+            { p_token: sessionToken }
+          );
+          if (!adminAccErr && Array.isArray(adminAccList)) {
+            accounts = (adminAccList as AccountRow[]).map((row) => ({
+              ...mapRowToAccount(row),
+              password: '',
+            }));
+            writeStorageValue(STORAGE_KEYS.ACCOUNTS, accounts);
+          }
+        } catch {
+          // ignore
+        }
+      } else {
+        try {
+          window.localStorage.removeItem(STORAGE_KEYS.ACCOUNTS);
+        } catch {
+          // ignore
+        }
       }
 
       if (membersRes.error || weeksRes.error || logsRes.error) {
@@ -1120,7 +1142,9 @@ export class HybridLearningDataService implements ILearningDataService {
       writeStorageValue(STORAGE_KEYS.LOGS, logs);
       writeStorageValue(STORAGE_KEYS.UI_SETTINGS, uiSettings);
       writeStorageValue(STORAGE_KEYS.GROUP_NOTES, groupNotes);
-      writeStorageValue(STORAGE_KEYS.ACCOUNTS, accounts);
+      if (isAdminSession && accounts.length > 0) {
+        writeStorageValue(STORAGE_KEYS.ACCOUNTS, accounts);
+      }
       if (!ptWeeksRes.error) {
         writeStorageValue(STORAGE_KEYS.PT_WEEKS, ptWeeks);
       }
@@ -1153,7 +1177,11 @@ export class HybridLearningDataService implements ILearningDataService {
 
   subscribeToRealtime(
     onUpdate: (dataset: LearningDataset) => void,
-    onAccountRealtimeUpdate?: (updatedAccount: UserAccount) => void
+    onSessionVersionChange?: (payload: {
+      username: string;
+      sessionVersion: number | null;
+      deleted: boolean;
+    }) => void
   ): () => void {
     let debounceTimer: number | null = null;
 
@@ -1258,21 +1286,39 @@ export class HybridLearningDataService implements ILearningDataService {
       )
       .on(
         'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'app_accounts' },
+        { event: '*', schema: 'public', table: 'account_session_versions' },
         (payload) => {
-          if (payload.new && typeof payload.new === 'object') {
-            const row = payload.new as AccountRow;
+          if (
+            payload.eventType === 'DELETE' &&
+            payload.old &&
+            typeof payload.old === 'object'
+          ) {
+            const oldRow = payload.old as { username?: string };
+            if (oldRow.username) {
+              onSessionVersionChange?.({
+                username: String(oldRow.username),
+                sessionVersion: null,
+                deleted: true,
+              });
+            }
+          } else if (payload.new && typeof payload.new === 'object') {
+            const row = payload.new as {
+              username?: string;
+              session_version?: number;
+            };
             if (row.username) {
-              onAccountRealtimeUpdate?.(mapRowToAccount(row));
+              onSessionVersionChange?.({
+                username: String(row.username),
+                sessionVersion:
+                  typeof row.session_version === 'number'
+                    ? row.session_version
+                    : null,
+                deleted: false,
+              });
             }
           }
           triggerRefresh();
         }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'app_accounts' },
-        triggerRefresh
       )
       .on(
         'postgres_changes',
@@ -1367,23 +1413,19 @@ export class HybridLearningDataService implements ILearningDataService {
     writeStorageValue(STORAGE_KEYS.MEMBERS, sorted);
 
     if (supabase) {
-      const client = supabase;
-      void client
-        .from('members')
-        .upsert([mapMemberToRow(normalizedMember)], { onConflict: 'id' })
-        .then(({ error }) => {
-          if (error) {
-            console.warn(
-              '[Supabase] Lỗi lưu thành viên (thử fallback cột cũ):',
-              error.message
-            );
-            void client
-              .from('members')
-              .upsert([mapMemberToLegacyRow(normalizedMember)], {
-                onConflict: 'id',
-              });
-          }
-        });
+      const token = this.requireSessionToken();
+      if (token) {
+        void supabase
+          .rpc('sec_save_member', {
+            p_token: token,
+            p_member: mapMemberToRow(normalizedMember),
+          })
+          .then(({ error }) => {
+            if (error) {
+              console.warn('[Supabase] Lỗi lưu thành viên:', error.message);
+            }
+          });
+      }
     }
 
     // Tự động thêm thành viên mới (hoặc vừa kích hoạt lại) vào tuần Thể Chất mới nhất,
@@ -1416,11 +1458,13 @@ export class HybridLearningDataService implements ILearningDataService {
           const nextPtRecords = [...ptRecords, newRecord];
           writeStorageValue(STORAGE_KEYS.PT_RECORDS, nextPtRecords);
           if (supabase) {
-            void supabase
-              .from('pt_weekly_records')
-              .upsert([mapPtRecordToRow(newRecord)], {
-                onConflict: 'week_id,member_id',
+            const token = this.requireSessionToken();
+            if (token) {
+              void supabase.rpc('sec_upsert_pt_weekly_record', {
+                p_token: token,
+                p_record: mapPtRecordToRow(newRecord),
               });
+            }
           }
         }
       }
@@ -1456,15 +1500,19 @@ export class HybridLearningDataService implements ILearningDataService {
     writeStorageValue(STORAGE_KEYS.LEARNING_HONORS, nextLearningHonors);
 
     if (supabase) {
-      void supabase
-        .from('members')
-        .delete()
-        .eq('id', memberId)
-        .then(({ error }) => {
-          if (error) {
-            console.warn('[Supabase] Lỗi xóa thành viên:', error.message);
-          }
-        });
+      const token = this.requireSessionToken();
+      if (token) {
+        void supabase
+          .rpc('sec_delete_member', {
+            p_token: token,
+            p_member_id: memberId,
+          })
+          .then(({ error }) => {
+            if (error) {
+              console.warn('[Supabase] Lỗi xóa thành viên:', error.message);
+            }
+          });
+      }
     }
 
     return {
@@ -1537,22 +1585,19 @@ export class HybridLearningDataService implements ILearningDataService {
     }
 
     if (supabase) {
-      const client = supabase;
-      void client
-        .from('weeks')
-        .upsert([mapWeekToRow(normalized)], { onConflict: 'week_number' })
-        .then(({ error }) => {
-          if (error) {
-            console.warn('[Supabase] Lỗi lưu tuần học:', error.message);
-            return;
-          }
-          if (sortedDates.length > 0) {
-            void client
-              .from('daily_logs')
-              .update({ week_number: normalized.weekNumber })
-              .in('log_date', sortedDates);
-          }
-        });
+      const token = this.requireSessionToken();
+      if (token) {
+        void supabase
+          .rpc('sec_save_week', {
+            p_token: token,
+            p_week: mapWeekToRow(normalized),
+          })
+          .then(({ error }) => {
+            if (error) {
+              console.warn('[Supabase] Lỗi lưu tuần học:', error.message);
+            }
+          });
+      }
     }
 
     return sorted;
@@ -1579,46 +1624,14 @@ export class HybridLearningDataService implements ILearningDataService {
     const exclusiveDeletedDateSet = new Set(exclusiveDeletedDates);
 
     if (supabase) {
-      // 1. Giải cứu trước các bản ghi daily_logs đang mang week_number cũ nhưng ngày học thuộc về tuần khác còn lại
-      const rescueDatesByTargetWeek = new Map<number, string[]>();
-      for (const l of this.getLogs()) {
-        if (l.weekNumber !== weekNumber) continue;
-        const rightfulOwner = remainingOwnerByDate.get(l.date);
-        if (rightfulOwner !== undefined && rightfulOwner !== weekNumber) {
-          const list = rescueDatesByTargetWeek.get(rightfulOwner) ?? [];
-          if (!list.includes(l.date)) {
-            list.push(l.date);
-          }
-          rescueDatesByTargetWeek.set(rightfulOwner, list);
-        }
+      const token = this.requireSessionToken();
+      if (!token) {
+        throw new Error('Vui lòng đăng nhập lại để thực hiện xóa tuần học.');
       }
-      for (const [ownerWeekNum, datesToRescue] of rescueDatesByTargetWeek) {
-        const { error: rescueErr } = await supabase
-          .from('daily_logs')
-          .update({ week_number: ownerWeekNum })
-          .eq('week_number', weekNumber)
-          .in('log_date', datesToRescue);
-        if (rescueErr) {
-          throw new Error(rescueErr.message);
-        }
-      }
-
-      // 2. Xóa các bản ghi thuộc các ngày học độc quyền của tuần bị xóa (phòng trường hợp lệch week_number cũ)
-      if (exclusiveDeletedDates.length > 0) {
-        const { error: cleanDatesErr } = await supabase
-          .from('daily_logs')
-          .delete()
-          .in('log_date', exclusiveDeletedDates);
-        if (cleanDatesErr) {
-          throw new Error(cleanDatesErr.message);
-        }
-      }
-
-      // 3. Xóa tuần trên Supabase (ON DELETE CASCADE tự dọn daily_logs, group_notes, learning_honors còn lại của week_number)
-      const { error } = await supabase
-        .from('weeks')
-        .delete()
-        .eq('week_number', weekNumber);
+      const { error } = await supabase.rpc('sec_delete_week', {
+        p_token: token,
+        p_week_number: weekNumber,
+      });
       if (error) {
         throw new Error(error.message);
       }
@@ -1744,6 +1757,27 @@ export class HybridLearningDataService implements ILearningDataService {
   }
 
   getAccounts(): UserAccount[] {
+    if (isSupabaseConfigured) {
+      try {
+        const session = this.getAuthSession();
+        if (!session || normalizeAccountRole(session.role, session.username) !== 'admin') {
+          return [];
+        }
+        const raw = window.localStorage.getItem(STORAGE_KEYS.ACCOUNTS);
+        if (raw) {
+          const parsed: unknown = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            return (parsed as AccountRow[]).map((r) => ({
+              ...mapRowToAccount(r),
+              password: '',
+            }));
+          }
+        }
+      } catch {
+        return [];
+      }
+      return [];
+    }
     try {
       const raw = window.localStorage.getItem(STORAGE_KEYS.ACCOUNTS);
       if (raw) {
@@ -1767,50 +1801,67 @@ export class HybridLearningDataService implements ILearningDataService {
     const normalizedUsername = username.trim().toLowerCase();
     if (!normalizedUsername || !password) return null;
 
-    // Khi đã cấu hình Supabase: truy vấn trực tiếp bảng app_accounts trên Supabase
+    // Khi đã cấu hình Supabase: xác thực bcrypt & tạo Session Token qua RPC sec_login
     if (supabase) {
-      const { data, error } = await supabase
-        .from('app_accounts')
-        .select('*')
-        .ilike('username', normalizedUsername)
-        .eq('password', password)
-        .maybeSingle();
+      const { data, error } = await supabase.rpc('sec_login', {
+        p_username: normalizedUsername,
+        p_password: password,
+      });
 
       if (error) {
-        console.error(
-          '[Supabase] Lỗi truy vấn bảng app_accounts khi đăng nhập:',
-          error.message
-        );
+        console.error('[Supabase] Lỗi gọi sec_login:', error.message);
+        throw new Error('Không thể kết nối máy chủ xác thực lúc này.');
+      }
+
+      const result = data as SecLoginResult | null;
+      if (!result || !result.ok || !result.token || !result.account) {
+        if (result?.locked && result.error) {
+          throw new Error(result.error);
+        }
         return null;
       }
 
-      if (!data) {
-        return null;
+      const matchedAccount: UserAccount = {
+        ...mapRowToAccount(result.account),
+        password: '',
+      };
+
+      this.setAuthSession(matchedAccount, {
+        sessionToken: result.token,
+        sessionVersion: result.session_version ?? 1,
+      });
+
+      // Chỉ Admin mới được tải danh sách tài khoản (không bao giờ có password)
+      if (normalizeAccountRole(matchedAccount.role, matchedAccount.username) === 'admin') {
+        try {
+          const { data: adminAccs } = await supabase.rpc(
+            'sec_admin_list_accounts',
+            { p_token: result.token }
+          );
+          if (Array.isArray(adminAccs)) {
+            writeStorageValue(
+              STORAGE_KEYS.ACCOUNTS,
+              (adminAccs as AccountRow[]).map((row) => ({
+                ...mapRowToAccount(row),
+                password: '',
+              }))
+            );
+          }
+        } catch {
+          // ignore
+        }
+      } else {
+        try {
+          window.localStorage.removeItem(STORAGE_KEYS.ACCOUNTS);
+        } catch {
+          // ignore
+        }
       }
 
-      const matchedAccount = mapRowToAccount(data as AccountRow);
-
-      // Đồng bộ lại tài khoản vào bộ nhớ đệm cục bộ để UI nhất quán
-      const currentAccounts = this.getAccounts();
-      const updatedAccounts = currentAccounts.some(
-        (acc) =>
-          acc.id === matchedAccount.id ||
-          acc.username.toLowerCase() === matchedAccount.username.toLowerCase()
-      )
-        ? currentAccounts.map((acc) =>
-            acc.id === matchedAccount.id ||
-            acc.username.toLowerCase() === matchedAccount.username.toLowerCase()
-              ? matchedAccount
-              : acc
-          )
-        : [...currentAccounts, matchedAccount];
-
-      writeStorageValue(STORAGE_KEYS.ACCOUNTS, updatedAccounts);
-      this.setAuthSession(matchedAccount);
       return matchedAccount;
     }
 
-    // Chỉ fallback về tài khoản mặc định khi chưa cấu hình Supabase
+    // Chỉ fallback về tài khoản mẫu khi chưa cấu hình Supabase (chạy thử offline)
     const accounts = this.getAccounts();
     const matched = accounts.find(
       (acc) =>
@@ -1818,15 +1869,27 @@ export class HybridLearningDataService implements ILearningDataService {
         acc.password === password
     );
     if (matched) {
-      this.setAuthSession(matched);
+      this.setAuthSession(matched, { sessionVersion: 1 });
       return { ...matched };
     }
     return null;
   }
 
+  async logout(): Promise<void> {
+    const activeToken = this.requireSessionToken();
+    this.setAuthSession(null);
+    if (supabase && activeToken) {
+      try {
+        await supabase.rpc('sec_logout', { p_token: activeToken });
+      } catch {
+        // ignore network error on logout
+      }
+    }
+  }
+
   async updateAccountDetails(
     accountId: string,
-    updates: { displayName: string; password: string }
+    updates: { displayName: string; newPassword?: string }
   ): Promise<UserAccount[]> {
     const current = this.getAccounts();
     const targetAccount = current.find(
@@ -1834,104 +1897,52 @@ export class HybridLearningDataService implements ILearningDataService {
         acc.id === accountId ||
         acc.username.toLowerCase() === accountId.toLowerCase()
     );
+    if (!targetAccount) {
+      throw new Error('Không tìm thấy tài khoản cần cập nhật.');
+    }
 
     const nextDisplayName =
-      updates.displayName.trim() || targetAccount?.displayName || '';
-    const nextPassword = updates.password.trim();
+      updates.displayName.trim() || targetAccount.displayName;
+    const nextPassword = (updates.newPassword ?? '').trim();
 
-    let next = current.map((acc) =>
+    if (supabase) {
+      const token = this.requireSessionToken();
+      if (!token) {
+        throw new Error('Vui lòng đăng nhập lại bằng tài khoản Quản trị viên.');
+      }
+      const { data, error } = await supabase.rpc('sec_admin_update_account', {
+        p_token: token,
+        p_username: targetAccount.username,
+        p_name: nextDisplayName,
+        p_new_password: nextPassword || null,
+      });
+      if (error) {
+        throw new Error(error.message);
+      }
+      const nextList = Array.isArray(data)
+        ? (data as AccountRow[]).map((row) => ({
+            ...mapRowToAccount(row),
+            password: '',
+          }))
+        : current.map((acc) =>
+            acc.username.toLowerCase() === targetAccount.username.toLowerCase()
+              ? { ...acc, displayName: nextDisplayName }
+              : acc
+          );
+      writeStorageValue(STORAGE_KEYS.ACCOUNTS, nextList);
+      return nextList;
+    }
+
+    const next = current.map((acc) =>
       acc.id === accountId ||
-      (targetAccount &&
-        acc.username.toLowerCase() === targetAccount.username.toLowerCase())
+      acc.username.toLowerCase() === targetAccount.username.toLowerCase()
         ? {
             ...acc,
             displayName: nextDisplayName,
-            password: nextPassword,
+            password: nextPassword || acc.password,
           }
         : acc
     );
-
-    if (supabase && targetAccount) {
-      let { data: updatedByUsername, error: usernameError } = await supabase
-        .from('app_accounts')
-        .update({
-          name: nextDisplayName,
-          password: nextPassword,
-        })
-        .ilike('username', targetAccount.username)
-        .select('*');
-
-      // Fallback nếu bảng sử dụng tên cột display_name thay vì name
-      if (usernameError) {
-        const fallbackRes = await supabase
-          .from('app_accounts')
-          .update({
-            display_name: nextDisplayName,
-            password: nextPassword,
-          })
-          .ilike('username', targetAccount.username)
-          .select('*');
-        updatedByUsername = fallbackRes.data;
-        usernameError = fallbackRes.error;
-      }
-
-      if (usernameError) {
-        console.error(
-          '[Supabase] Lỗi cập nhật thông tin tài khoản trên bảng app_accounts:',
-          usernameError.message
-        );
-        throw new Error(usernameError.message);
-      }
-
-      if (!updatedByUsername || updatedByUsername.length === 0) {
-        let { data: updatedById, error: idError } = await supabase
-          .from('app_accounts')
-          .update({
-            name: nextDisplayName,
-            password: nextPassword,
-          })
-          .eq('id', targetAccount.id)
-          .select('*');
-
-        if (idError) {
-          const fallbackIdRes = await supabase
-            .from('app_accounts')
-            .update({
-              display_name: nextDisplayName,
-              password: nextPassword,
-            })
-            .eq('id', targetAccount.id)
-            .select('*');
-          updatedById = fallbackIdRes.data;
-          idError = fallbackIdRes.error;
-        }
-
-        if (idError) {
-          console.error(
-            '[Supabase] Lỗi cập nhật thông tin tài khoản theo id trên bảng app_accounts:',
-            idError.message
-          );
-          throw new Error(idError.message);
-        }
-
-        if (updatedById && updatedById.length > 0) {
-          const mapped = mapRowToAccount(updatedById[0] as AccountRow);
-          next = next.map((acc) =>
-            acc.username.toLowerCase() === mapped.username.toLowerCase()
-              ? mapped
-              : acc
-          );
-        }
-      } else {
-        const mapped = mapRowToAccount(updatedByUsername[0] as AccountRow);
-        next = next.map((acc) =>
-          acc.username.toLowerCase() === mapped.username.toLowerCase()
-            ? mapped
-            : acc
-        );
-      }
-    }
-
     writeStorageValue(STORAGE_KEYS.ACCOUNTS, next);
     return next;
   }
@@ -1948,7 +1959,7 @@ export class HybridLearningDataService implements ILearningDataService {
     );
     return this.updateAccountDetails(accountId, {
       displayName: targetAccount?.displayName ?? '',
-      password: newPassword,
+      newPassword,
     });
   }
 
@@ -1972,16 +1983,39 @@ export class HybridLearningDataService implements ILearningDataService {
       ? normalizeNumericGroupId(assignedGroup, usernameClean)
       : null;
 
+    if (supabase) {
+      const token = this.requireSessionToken();
+      if (!token) {
+        throw new Error('Vui lòng đăng nhập lại bằng tài khoản Quản trị viên.');
+      }
+      const { data, error } = await supabase.rpc('sec_admin_create_account', {
+        p_token: token,
+        p_username: usernameClean,
+        p_password: passwordClean,
+        p_name: displayNameClean,
+        p_role: isGroup ? 'group' : normalizedRole,
+        p_group_id: numericGroupId,
+      });
+      if (error) {
+        throw new Error(error.message);
+      }
+      const next = Array.isArray(data)
+        ? (data as AccountRow[]).map((row) => ({
+            ...mapRowToAccount(row),
+            password: '',
+          }))
+        : this.getAccounts();
+      writeStorageValue(STORAGE_KEYS.ACCOUNTS, next);
+      return next;
+    }
+
     const current = this.getAccounts();
     if (
-      current.some(
-        (acc) => acc.username.toLowerCase() === usernameClean
-      )
+      current.some((acc) => acc.username.toLowerCase() === usernameClean)
     ) {
       throw new Error(`Tên đăng nhập "${usernameClean}" đã tồn tại.`);
     }
 
-    const dbRole = isGroup ? 'group_officer' : normalizedRole;
     const newAccount: UserAccount = {
       id: `acc-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       username: usernameClean,
@@ -1992,50 +2026,6 @@ export class HybridLearningDataService implements ILearningDataService {
       groupId: numericGroupId,
       assignedGroup,
     };
-
-    if (supabase) {
-      let { data, error } = await supabase
-        .from('app_accounts')
-        .insert([
-          {
-            username: usernameClean,
-            password: passwordClean,
-            name: displayNameClean,
-            role: isGroup ? 'group' : normalizedRole,
-            group_id: numericGroupId,
-          },
-        ])
-        .select('*')
-        .maybeSingle();
-
-      if (error) {
-        const fallbackInsert = await supabase
-          .from('app_accounts')
-          .insert([
-            {
-              id: newAccount.id,
-              username: usernameClean,
-              password: passwordClean,
-              name: displayNameClean,
-              role: dbRole,
-              group_id: assignedGroup,
-            },
-          ])
-          .select('*')
-          .maybeSingle();
-        data = fallbackInsert.data;
-        error = fallbackInsert.error;
-      }
-
-      if (error) {
-        throw new Error(error.message);
-      }
-
-      const mapped = data ? mapRowToAccount(data as AccountRow) : newAccount;
-      const next = [...current, mapped];
-      writeStorageValue(STORAGE_KEYS.ACCOUNTS, next);
-      return next;
-    }
 
     const next = [...current, newAccount];
     writeStorageValue(STORAGE_KEYS.ACCOUNTS, next);
@@ -2055,13 +2045,25 @@ export class HybridLearningDataService implements ILearningDataService {
     }
 
     if (supabase) {
-      const { error } = await supabase
-        .from('app_accounts')
-        .delete()
-        .ilike('username', target.username);
+      const token = this.requireSessionToken();
+      if (!token) {
+        throw new Error('Vui lòng đăng nhập lại bằng tài khoản Quản trị viên.');
+      }
+      const { data, error } = await supabase.rpc('sec_admin_delete_account', {
+        p_token: token,
+        p_username: target.username,
+      });
       if (error) {
         throw new Error(error.message);
       }
+      const next = Array.isArray(data)
+        ? (data as AccountRow[]).map((row) => ({
+            ...mapRowToAccount(row),
+            password: '',
+          }))
+        : current.filter((a) => a.id !== target.id);
+      writeStorageValue(STORAGE_KEYS.ACCOUNTS, next);
+      return next;
     }
 
     const next = current.filter((a) => a.id !== target.id);
@@ -2078,8 +2080,7 @@ export class HybridLearningDataService implements ILearningDataService {
         if (
           parsed &&
           typeof parsed.username === 'string' &&
-          parsed.username.trim().length > 0 &&
-          typeof parsed.password === 'string'
+          parsed.username.trim().length > 0
         ) {
           const usernameTrimmed = parsed.username.trim();
           const role = normalizeAccountRole(parsed.role, usernameTrimmed);
@@ -2098,41 +2099,26 @@ export class HybridLearningDataService implements ILearningDataService {
             : null;
 
           return {
-            accountId: String(parsed.accountId || usernameTrimmed),
+            accountId: String(parsed.accountId || `acc-${usernameTrimmed}`),
             username: usernameTrimmed,
-            password: parsed.password,
+            password:
+              !isSupabaseConfigured && typeof parsed.password === 'string'
+                ? parsed.password
+                : undefined,
+            sessionToken:
+              typeof parsed.sessionToken === 'string' &&
+              parsed.sessionToken.trim().length > 0
+                ? parsed.sessionToken.trim()
+                : undefined,
+            sessionVersion:
+              typeof parsed.sessionVersion === 'number'
+                ? parsed.sessionVersion
+                : undefined,
             displayName: parsed.displayName || parsed.name || usernameTrimmed,
             role,
             group_id: numericGroupId,
             groupId: numericGroupId,
             assignedGroup,
-          };
-        }
-      }
-
-      const legacyAccountId = window.localStorage.getItem(
-        STORAGE_KEYS.AUTH_ACCOUNT_ID
-      );
-      const legacyPassword = window.localStorage.getItem(
-        STORAGE_KEYS.AUTH_PASSWORD
-      );
-      if (legacyAccountId && legacyAccountId.trim().length > 0) {
-        const cachedAccounts = this.getAccounts();
-        const matched = cachedAccounts.find(
-          (a) =>
-            a.id === legacyAccountId ||
-            a.username.toLowerCase() === legacyAccountId.toLowerCase()
-        );
-        if (matched) {
-          return {
-            accountId: matched.id,
-            username: matched.username,
-            password: legacyPassword ?? matched.password,
-            displayName: matched.displayName,
-            role: matched.role,
-            group_id: matched.group_id,
-            groupId: matched.group_id,
-            assignedGroup: matched.assignedGroup,
           };
         }
       }
@@ -2142,37 +2128,53 @@ export class HybridLearningDataService implements ILearningDataService {
     }
   }
 
-  setAuthSession(account: UserAccount | null): void {
+  setAuthSession(
+    account: UserAccount | null,
+    meta?: { sessionToken?: string; sessionVersion?: number }
+  ): void {
     try {
       if (account) {
+        const prevSession = this.getAuthSession();
         const normalized = mapRowToAccount({
           id: account.id,
           username: account.username,
-          password: account.password,
+          password: '',
           displayName: account.displayName,
           role: account.role,
           group_id:
             account.group_id ?? account.groupId ?? account.assignedGroup,
           assignedGroup: account.assignedGroup,
         });
+        const sameUser =
+          prevSession &&
+          prevSession.username.toLowerCase() ===
+            normalized.username.toLowerCase();
+        const sessionToken =
+          meta?.sessionToken ??
+          (sameUser ? prevSession?.sessionToken : undefined);
+        const sessionVersion =
+          meta?.sessionVersion ??
+          (sameUser ? prevSession?.sessionVersion : undefined);
+
         const session: AuthSession = {
           accountId: normalized.id,
           username: normalized.username,
-          password: normalized.password,
+          sessionToken,
+          sessionVersion,
           displayName: normalized.displayName,
           role: normalized.role,
           group_id: normalized.group_id,
           groupId: normalized.group_id,
           assignedGroup: normalized.assignedGroup,
+          ...(isSupabaseConfigured ? {} : { password: account.password }),
         };
+
         window.localStorage.setItem(
           STORAGE_KEYS.AUTH_ACCOUNT_ID,
           normalized.id
         );
-        window.localStorage.setItem(
-          STORAGE_KEYS.AUTH_PASSWORD,
-          normalized.password
-        );
+        // Tuyệt đối không lưu mật khẩu gốc vào localStorage khi chạy với Supabase
+        window.localStorage.removeItem(STORAGE_KEYS.AUTH_PASSWORD);
         window.localStorage.setItem(
           STORAGE_KEYS.AUTH_SESSION,
           JSON.stringify(session)
@@ -2181,6 +2183,9 @@ export class HybridLearningDataService implements ILearningDataService {
         window.localStorage.removeItem(STORAGE_KEYS.AUTH_ACCOUNT_ID);
         window.localStorage.removeItem(STORAGE_KEYS.AUTH_PASSWORD);
         window.localStorage.removeItem(STORAGE_KEYS.AUTH_SESSION);
+        if (isSupabaseConfigured) {
+          window.localStorage.removeItem(STORAGE_KEYS.ACCOUNTS);
+        }
       }
     } catch (error) {
       console.error('Không thể cập nhật phiên đăng nhập:', error);
@@ -2191,32 +2196,10 @@ export class HybridLearningDataService implements ILearningDataService {
     const session = this.getAuthSession();
     if (!session) return null;
 
-    const accounts = this.getAccounts();
-    const matched = accounts.find(
-      (a) =>
-        a.username.toLowerCase() === session.username.toLowerCase() ||
-        a.id === session.accountId
-    );
-    if (matched) {
-      return mapRowToAccount({
-        id: matched.id,
-        username: matched.username,
-        password: matched.password,
-        displayName: matched.displayName,
-        role: matched.role || session.role,
-        group_id:
-          matched.group_id ??
-          matched.groupId ??
-          matched.assignedGroup ??
-          session.group_id ??
-          session.assignedGroup,
-      });
-    }
-
     return mapRowToAccount({
       id: session.accountId,
       username: session.username,
-      password: session.password,
+      password: '',
       displayName: session.displayName || session.username,
       role: session.role,
       group_id: session.group_id ?? session.groupId ?? session.assignedGroup,
@@ -2235,40 +2218,33 @@ export class HybridLearningDataService implements ILearningDataService {
     }
 
     if (supabase) {
+      if (!session.sessionToken) {
+        // Phiên bản cũ trước khi nâng cấp bảo mật (chỉ có password cũ trong localStorage) -> yêu cầu đăng nhập lại 1 lần để nhận Session Token an toàn
+        return { isValid: false, passwordChanged: true, account: null };
+      }
+
       try {
-        const { data, error } = await supabase
-          .from('app_accounts')
-          .select('*')
-          .ilike('username', session.username)
-          .maybeSingle();
+        const { data, error } = await supabase.rpc('sec_verify_session', {
+          p_token: session.sessionToken,
+        });
 
         if (error) {
           return { isValid: true, passwordChanged: false, account: null };
         }
 
-        if (!data) {
+        const res = data as SecVerifyResult | null;
+        if (!res || !res.valid || !res.account) {
           return { isValid: false, passwordChanged: true, account: null };
         }
 
-        const remoteAccount = mapRowToAccount(data as AccountRow);
-
-        // Cập nhật tên hiển thị & dữ liệu mới nhất vào local cache
-        const currentAccounts = this.getAccounts();
-        const updatedAccounts = currentAccounts.map((acc) =>
-          acc.username.toLowerCase() === remoteAccount.username.toLowerCase() ||
-          acc.id === remoteAccount.id
-            ? remoteAccount
-            : acc
-        );
-        writeStorageValue(STORAGE_KEYS.ACCOUNTS, updatedAccounts);
-
-        if (remoteAccount.password !== session.password) {
-          return {
-            isValid: false,
-            passwordChanged: true,
-            account: remoteAccount,
-          };
-        }
+        const remoteAccount: UserAccount = {
+          ...mapRowToAccount(res.account),
+          password: '',
+        };
+        this.setAuthSession(remoteAccount, {
+          sessionToken: session.sessionToken,
+          sessionVersion: res.session_version ?? session.sessionVersion,
+        });
 
         return {
           isValid: true,
@@ -2285,7 +2261,7 @@ export class HybridLearningDataService implements ILearningDataService {
         a.username.toLowerCase() === session.username.toLowerCase() ||
         a.id === session.accountId
     );
-    if (!localAccount || localAccount.password !== session.password) {
+    if (!localAccount || (session.password && localAccount.password !== session.password)) {
       return { isValid: false, passwordChanged: true, account: null };
     }
     return { isValid: true, passwordChanged: false, account: localAccount };
@@ -2348,14 +2324,19 @@ export class HybridLearningDataService implements ILearningDataService {
     writeStorageValue(STORAGE_KEYS.UI_SETTINGS, clean);
 
     if (supabase) {
-      void supabase
-        .from('app_settings')
-        .upsert([mapUiSettingsToRow(clean)], { onConflict: 'id' })
-        .then(({ error }) => {
-          if (error) {
-            console.warn('[Supabase] Lỗi lưu cấu hình giao diện:', error.message);
-          }
-        });
+      const token = this.requireSessionToken();
+      if (token) {
+        void supabase
+          .rpc('sec_save_ui_settings', {
+            p_token: token,
+            p_settings: mapUiSettingsToRow(clean),
+          })
+          .then(({ error }) => {
+            if (error) {
+              console.warn('[Supabase] Lỗi lưu cấu hình giao diện:', error.message);
+            }
+          });
+      }
     }
 
     return clean;
@@ -2365,41 +2346,36 @@ export class HybridLearningDataService implements ILearningDataService {
     cohortName: string;
     gameshowUrl: string;
   }): Promise<UiSettings> {
+    const cleanUrl = settings.gameshowUrl.trim();
+    if (cleanUrl && !isSafeHttpUrl(cleanUrl)) {
+      throw new Error(
+        'Link Gameshow chỉ chấp nhận đường dẫn bắt đầu bằng https:// hoặc http://'
+      );
+    }
+
     const current = this.getUiSettings();
     const next: UiSettings = {
       ...current,
       cohortName: settings.cohortName.trim() || DEFAULT_UI_SETTINGS.cohortName,
-      gameshowUrl: settings.gameshowUrl.trim(),
+      gameshowUrl: cleanUrl,
     };
-    writeStorageValue(STORAGE_KEYS.UI_SETTINGS, next);
 
     if (supabase) {
-      const activeSession = this.getAuthSession();
-      if (!activeSession) {
-        throw new Error('Cần đăng nhập Quản trị viên để lưu cài đặt.');
+      const token = this.requireSessionToken();
+      if (!token) {
+        throw new Error('Cần đăng nhập Quản trị viên hoặc Ban Thể Chất để lưu cài đặt.');
       }
-      const { error } = await supabase.rpc('save_pt_settings', {
-        p_username: activeSession.username,
-        p_password: activeSession.password,
+      const { error } = await supabase.rpc('sec_save_pt_settings', {
+        p_token: token,
         p_cohort_name: next.cohortName,
         p_gameshow_url: next.gameshowUrl,
       });
-
       if (error) {
-        // Fallback nếu DB chưa chạy migration tạo RPC save_pt_settings
-        const { error: directErr } = await supabase
-          .from('app_settings')
-          .update({
-            cohort_name: next.cohortName,
-            gameshow_url: next.gameshowUrl,
-          })
-          .eq('id', 'default');
-        if (directErr) {
-          throw new Error(directErr.message);
-        }
+        throw new Error(error.message);
       }
     }
 
+    writeStorageValue(STORAGE_KEYS.UI_SETTINGS, next);
     return next;
   }
 
@@ -2451,23 +2427,21 @@ export class HybridLearningDataService implements ILearningDataService {
     writeStorageValue(STORAGE_KEYS.GROUP_NOTES, next);
 
     if (supabase) {
-      void supabase
-        .from('group_notes')
-        .upsert(
-          [
-            {
-              week_number: weekNumber,
-              group_code: group,
-              content: note,
-            },
-          ],
-          { onConflict: 'week_number,group_code' }
-        )
-        .then(({ error }) => {
-          if (error) {
-            console.warn('[Supabase] Lỗi lưu ghi chú trình bày nhóm:', error.message);
-          }
-        });
+      const token = this.requireSessionToken();
+      if (token) {
+        void supabase
+          .rpc('sec_save_group_note', {
+            p_token: token,
+            p_week_number: weekNumber,
+            p_group_code: group,
+            p_content: note,
+          })
+          .then(({ error }) => {
+            if (error) {
+              console.warn('[Supabase] Lỗi lưu ghi chú trình bày nhóm:', error.message);
+            }
+          });
+      }
     }
 
     return next;
@@ -2534,23 +2508,52 @@ export class HybridLearningDataService implements ILearningDataService {
     let finalWeek = createdWeek;
 
     if (supabase) {
-      const { data: weekRow, error: weekError } = await supabase
-        .from('pt_weeks')
-        .insert([mapPtWeekToRow(createdWeek)])
-        .select('*')
-        .single();
+      const token = this.requireSessionToken();
+      if (!token) {
+        throw new Error('Vui lòng đăng nhập lại để tạo tuần thể chất.');
+      }
+      const { data: rpcRes, error: weekError } = await supabase.rpc(
+        'sec_create_pt_week',
+        {
+          p_token: token,
+          p_id: createdWeek.id,
+          p_week_number: createdWeek.weekNumber,
+          p_title: createdWeek.title,
+          p_start_date: createdWeek.startDate,
+          p_end_date: createdWeek.endDate,
+        }
+      );
       if (weekError) {
         throw new Error(weekError.message);
       }
-      if (weekRow) {
-        finalWeek = mapRowToPtWeek(weekRow as PtWeekRow);
+      const payload = rpcRes as {
+        week?: PtWeekRow;
+        records?: PtWeeklyRecordRow[];
+      } | null;
+      if (payload?.week) {
+        finalWeek = mapRowToPtWeek(payload.week);
       }
+      const persistedRecords = Array.isArray(payload?.records)
+        ? payload.records.map(mapRowToPtRecord)
+        : [];
+      const nextWeeks = normalizePtWeekOrder([...currentWeeks, finalWeek]);
+      const existingRecords = this.getPtRecords().filter(
+        (r) => r.weekId !== finalWeek.id
+      );
+      const nextRecords = [...existingRecords, ...persistedRecords];
+      writeStorageValue(STORAGE_KEYS.PT_WEEKS, nextWeeks);
+      writeStorageValue(STORAGE_KEYS.PT_RECORDS, nextRecords);
+      return {
+        ptWeeks: nextWeeks,
+        ptRecords: nextRecords,
+        createdWeek: finalWeek,
+      };
     }
 
     const nextWeeks = normalizePtWeekOrder([...currentWeeks, finalWeek]);
     writeStorageValue(STORAGE_KEYS.PT_WEEKS, nextWeeks);
 
-    // Khởi tạo sẵn pt_weekly_records cho toàn bộ thành viên is_active = true
+    // Local fallback: khởi tạo pt_weekly_records cho toàn bộ thành viên is_active = true
     const activeMembers = this.getMembers().filter(
       (m) => m.isActive !== false
     );
@@ -2568,29 +2571,10 @@ export class HybridLearningDataService implements ILearningDataService {
       updatedAt: nowIso,
     }));
 
-    let persistedRecords = newRecords;
-    if (supabase && newRecords.length > 0) {
-      const { data: insertedRows, error: recError } = await supabase
-        .from('pt_weekly_records')
-        .upsert(
-          newRecords.map((r) => mapPtRecordToRow(r)),
-          { onConflict: 'week_id,member_id' }
-        )
-        .select('*');
-      if (recError) {
-        throw new Error(recError.message);
-      }
-      if (Array.isArray(insertedRows)) {
-        persistedRecords = (insertedRows as PtWeeklyRecordRow[]).map(
-          mapRowToPtRecord
-        );
-      }
-    }
-
     const existingRecords = this.getPtRecords().filter(
       (r) => r.weekId !== finalWeek.id
     );
-    const nextRecords = [...existingRecords, ...persistedRecords];
+    const nextRecords = [...existingRecords, ...newRecords];
     writeStorageValue(STORAGE_KEYS.PT_RECORDS, nextRecords);
 
     return {
@@ -2607,15 +2591,18 @@ export class HybridLearningDataService implements ILearningDataService {
     };
 
     if (supabase) {
-      const { error } = await supabase
-        .from('pt_weeks')
-        .update({
-          week_number: normalized.weekNumber,
-          title: normalized.title,
-          start_date: normalized.startDate,
-          end_date: normalized.endDate,
-        })
-        .eq('id', normalized.id);
+      const token = this.requireSessionToken();
+      if (!token) {
+        throw new Error('Vui lòng đăng nhập lại để cập nhật tuần thể chất.');
+      }
+      const { error } = await supabase.rpc('sec_update_pt_week', {
+        p_token: token,
+        p_id: normalized.id,
+        p_week_number: normalized.weekNumber,
+        p_title: normalized.title,
+        p_start_date: normalized.startDate,
+        p_end_date: normalized.endDate,
+      });
       if (error) {
         throw new Error(error.message);
       }
@@ -2633,10 +2620,14 @@ export class HybridLearningDataService implements ILearningDataService {
     ptRecords: PtWeeklyRecord[];
   }> {
     if (supabase) {
-      const { error } = await supabase
-        .from('pt_weeks')
-        .delete()
-        .eq('id', weekId);
+      const token = this.requireSessionToken();
+      if (!token) {
+        throw new Error('Vui lòng đăng nhập lại để xóa tuần thể chất.');
+      }
+      const { error } = await supabase.rpc('sec_delete_pt_week', {
+        p_token: token,
+        p_week_id: weekId,
+      });
       if (error) {
         throw new Error(error.message);
       }
@@ -2658,6 +2649,33 @@ export class HybridLearningDataService implements ILearningDataService {
     addedCount: number;
   }> {
     const currentRecords = this.getPtRecords();
+
+    if (supabase) {
+      const token = this.requireSessionToken();
+      if (!token) {
+        throw new Error('Vui lòng đăng nhập lại để đồng bộ thành viên.');
+      }
+      const { data, error } = await supabase.rpc('sec_sync_pt_week_members', {
+        p_token: token,
+        p_week_id: weekId,
+      });
+      if (error) {
+        throw new Error(error.message);
+      }
+      const inserted = Array.isArray(data)
+        ? (data as PtWeeklyRecordRow[]).map(mapRowToPtRecord)
+        : [];
+      if (inserted.length === 0) {
+        return { ptRecords: currentRecords, addedCount: 0 };
+      }
+      const nextRecords = [...currentRecords, ...inserted];
+      writeStorageValue(STORAGE_KEYS.PT_RECORDS, nextRecords);
+      return {
+        ptRecords: nextRecords,
+        addedCount: inserted.length,
+      };
+    }
+
     const existingMemberIds = new Set(
       currentRecords.filter((r) => r.weekId === weekId).map((r) => r.memberId)
     );
@@ -2683,28 +2701,11 @@ export class HybridLearningDataService implements ILearningDataService {
       updatedAt: nowIso,
     }));
 
-    let inserted = newRecords;
-    if (supabase) {
-      const { data, error } = await supabase
-        .from('pt_weekly_records')
-        .upsert(
-          newRecords.map((r) => mapPtRecordToRow(r)),
-          { onConflict: 'week_id,member_id' }
-        )
-        .select('*');
-      if (error) {
-        throw new Error(error.message);
-      }
-      if (Array.isArray(data)) {
-        inserted = (data as PtWeeklyRecordRow[]).map(mapRowToPtRecord);
-      }
-    }
-
-    const nextRecords = [...currentRecords, ...inserted];
+    const nextRecords = [...currentRecords, ...newRecords];
     writeStorageValue(STORAGE_KEYS.PT_RECORDS, nextRecords);
     return {
       ptRecords: nextRecords,
-      addedCount: inserted.length,
+      addedCount: newRecords.length,
     };
   }
 
@@ -2752,13 +2753,17 @@ export class HybridLearningDataService implements ILearningDataService {
     );
 
     if (supabase) {
-      const { data, error } = await supabase
-        .from('pt_weekly_records')
-        .upsert([mapPtRecordToRow(normalized, actorRole)], {
-          onConflict: 'week_id,member_id',
-        })
-        .select('*')
-        .maybeSingle();
+      const token = this.requireSessionToken();
+      if (!token) {
+        throw new Error('Vui lòng đăng nhập lại để cập nhật số liệu thể chất.');
+      }
+      const { data, error } = await supabase.rpc(
+        'sec_upsert_pt_weekly_record',
+        {
+          p_token: token,
+          p_record: mapPtRecordToRow(normalized, actorRole),
+        }
+      );
 
       if (error) {
         console.warn('[Supabase] Lỗi lưu bản ghi Thể Chất:', error.message);
@@ -2785,11 +2790,15 @@ export class HybridLearningDataService implements ILearningDataService {
     memberId: string
   ): Promise<PtWeeklyRecord[]> {
     if (supabase) {
-      const { error } = await supabase
-        .from('pt_weekly_records')
-        .delete()
-        .eq('week_id', weekId)
-        .eq('member_id', memberId);
+      const token = this.requireSessionToken();
+      if (!token) {
+        throw new Error('Vui lòng đăng nhập lại để xóa bản ghi thể chất.');
+      }
+      const { error } = await supabase.rpc('sec_delete_pt_weekly_record', {
+        p_token: token,
+        p_week_id: weekId,
+        p_member_id: memberId,
+      });
       if (error) {
         throw new Error(error.message);
       }
@@ -2868,25 +2877,23 @@ export class HybridLearningDataService implements ILearningDataService {
     writeStorageValue(STORAGE_KEYS.LEARNING_HONORS, optimistic);
 
     if (supabase) {
-      const { data, error } = await supabase
-        .from('learning_honors')
-        .upsert(
-          [
-            {
-              id: record.id,
-              week_number: record.weekNumber,
-              member_id: record.memberId,
-              is_nominated: record.isNominated,
-              nomination_status: record.nominationStatus,
-              reason: record.reason,
-              updated_by_role: actorRole,
-              updated_at: record.updatedAt,
-            },
-          ],
-          { onConflict: 'week_number,member_id' }
-        )
-        .select('*')
-        .maybeSingle();
+      const token = this.requireSessionToken();
+      if (!token) {
+        throw new Error('Vui lòng đăng nhập lại để cập nhật vinh danh học tập.');
+      }
+      const { data, error } = await supabase.rpc('sec_upsert_learning_honor', {
+        p_token: token,
+        p_record: {
+          id: record.id,
+          week_number: record.weekNumber,
+          member_id: record.memberId,
+          is_nominated: record.isNominated,
+          nomination_status: record.nominationStatus,
+          reason: record.reason,
+          updated_by_role: actorRole,
+          updated_at: record.updatedAt,
+        },
+      });
 
       if (error) {
         console.warn('[Supabase] Lỗi lưu vinh danh học tập:', error.message);
@@ -2907,6 +2914,156 @@ export class HybridLearningDataService implements ILearningDataService {
     }
 
     return optimistic;
+  }
+
+  // ==========================================================================
+  // Sao lưu & Khôi phục nguyên tử toàn bộ dữ liệu lớp (Độc quyền Admin)
+  // ==========================================================================
+
+  async buildFullBackupSnapshot(): Promise<ClassBackupSnapshot> {
+    // Đẩy nốt mọi log đang chờ lưu trước khi đóng gói bản sao lưu
+    if (supabase && this.pendingLogUpserts.size > 0) {
+      const token = this.requireSessionToken();
+      if (token) {
+        if (this.logNetworkFlushTimer !== null) {
+          window.clearTimeout(this.logNetworkFlushTimer);
+          this.logNetworkFlushTimer = null;
+        }
+        const batch = Array.from(this.pendingLogUpserts.values());
+        this.pendingLogUpserts.clear();
+        await supabase.rpc('sec_upsert_daily_logs', {
+          p_token: token,
+          p_logs: batch.map(mapLogToRow),
+        });
+      }
+    }
+
+    const remote = supabase ? await this.syncFromRemote() : null;
+    const dataset = remote ?? this.loadAll();
+
+    return {
+      format: 'nhan-sinh-class-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      cohortName: dataset.uiSettings.cohortName || 'Nhân Sinh',
+      counts: {
+        members: dataset.members.length,
+        weeks: dataset.weeks.length,
+        dailyLogs: dataset.logs.length,
+        groupNotes: Object.keys(dataset.groupNotes).length,
+        learningHonors: dataset.learningHonors.length,
+        ptWeeks: dataset.ptWeeks.length,
+        ptRecords: dataset.ptRecords.length,
+      },
+      data: {
+        members: dataset.members,
+        weeks: dataset.weeks,
+        dailyLogs: dataset.logs,
+        groupNotes: dataset.groupNotes,
+        learningHonors: dataset.learningHonors,
+        ptWeeks: dataset.ptWeeks,
+        ptRecords: dataset.ptRecords,
+        uiSettings: dataset.uiSettings,
+      },
+    };
+  }
+
+  async restoreFromBackupSnapshot(
+    snapshot: ClassBackupSnapshot
+  ): Promise<LearningDataset> {
+    if (!isValidBackupObject(snapshot)) {
+      throw new Error(
+        'File sao lưu không đúng định dạng Lớp Nhân Sinh (.json).'
+      );
+    }
+
+    const { data } = snapshot;
+
+    if (supabase) {
+      const token = this.requireSessionToken();
+      if (!token) {
+        throw new Error(
+          'Vui lòng đăng nhập bằng tài khoản Quản trị viên để khôi phục dữ liệu.'
+        );
+      }
+
+      const groupNotesRows: GroupNoteRow[] = [];
+      for (const [key, content] of Object.entries(data.groupNotes ?? {})) {
+        const sep = key.indexOf('::');
+        if (sep <= 0) continue;
+        const wk = Number(key.slice(0, sep));
+        const grp = key.slice(sep + 2);
+        if (Number.isFinite(wk) && grp) {
+          groupNotesRows.push({
+            week_number: wk,
+            group_code: grp,
+            content: String(content ?? ''),
+          });
+        }
+      }
+
+      const cleanSettings = sanitizeUiSettings(data.uiSettings);
+      const rpcPayload = {
+        members: (data.members ?? []).map(mapMemberToRow),
+        weeks: (data.weeks ?? []).map(mapWeekToRow),
+        daily_logs: (data.dailyLogs ?? []).map(mapLogToRow),
+        group_notes: groupNotesRows,
+        learning_honors: (data.learningHonors ?? []).map((h) => ({
+          id: h.id || generateUuid(),
+          week_number: h.weekNumber,
+          member_id: h.memberId,
+          is_nominated: h.nominationStatus !== 'none',
+          nomination_status: h.nominationStatus,
+          reason: h.reason ?? '',
+        })),
+        pt_weeks: (data.ptWeeks ?? []).map(mapPtWeekToRow),
+        pt_weekly_records: (data.ptRecords ?? []).map((r) =>
+          mapPtRecordToRow(r, 'admin')
+        ),
+        app_settings: {
+          ...mapUiSettingsToRow(cleanSettings),
+          cohort_name: cleanSettings.cohortName,
+          gameshow_url: isSafeHttpUrl(cleanSettings.gameshowUrl)
+            ? cleanSettings.gameshowUrl
+            : '',
+        },
+      };
+
+      const { error } = await supabase.rpc('sec_admin_restore_backup', {
+        p_token: token,
+        p_data: rpcPayload,
+      });
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      this.pendingLogUpserts.clear();
+      const synced = await this.syncFromRemote();
+      if (synced) return synced;
+      return this.loadAll();
+    }
+
+    // Local fallback
+    const members = normalizeMemberOrder(data.members ?? []);
+    const weeks = normalizeWeekOrder(data.weeks ?? []);
+    const logs = data.dailyLogs ?? [];
+    const groupNotes = data.groupNotes ?? {};
+    const learningHonors = data.learningHonors ?? [];
+    const ptWeeks = normalizePtWeekOrder(data.ptWeeks ?? []);
+    const ptRecords = data.ptRecords ?? [];
+    const uiSettings = sanitizeUiSettings(data.uiSettings);
+
+    writeStorageValue(STORAGE_KEYS.MEMBERS, members);
+    writeStorageValue(STORAGE_KEYS.WEEKS, weeks);
+    this.setLogsCache(logs);
+    writeStorageValue(STORAGE_KEYS.LOGS, logs);
+    writeStorageValue(STORAGE_KEYS.GROUP_NOTES, groupNotes);
+    writeStorageValue(STORAGE_KEYS.LEARNING_HONORS, learningHonors);
+    writeStorageValue(STORAGE_KEYS.PT_WEEKS, ptWeeks);
+    writeStorageValue(STORAGE_KEYS.PT_RECORDS, ptRecords);
+    writeStorageValue(STORAGE_KEYS.UI_SETTINGS, uiSettings);
+
+    return this.loadAll();
   }
 }
 

@@ -84,8 +84,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       }
 
       onLoginSuccess(authenticated);
-    } catch {
-      setError('Không thể xác thực tài khoản lúc này. Vui lòng thử lại.');
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Không thể xác thực tài khoản lúc này. Vui lòng thử lại.'
+      );
     } finally {
       setIsSubmitting(false);
     }

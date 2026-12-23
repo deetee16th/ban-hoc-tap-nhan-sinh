@@ -283,6 +283,10 @@ export function buildWeekWorkbook(
   return workbook;
 }
 
+function sanitizeExcelText(value: string): string {
+  return escapeSpreadsheetFormula(value ?? '');
+}
+
 export function exportWeekToExcel(
   week: WeekConfig,
   members: Member[],
@@ -297,6 +301,17 @@ export function exportWeekToExcel(
     groupNames,
     learningHonors
   );
+  // Chống Spreadsheet Formula Injection cho mọi ô văn bản tự do trước khi xuất .xlsx
+  for (const sheetName of workbook.SheetNames) {
+    const ws = workbook.Sheets[sheetName];
+    for (const addr of Object.keys(ws)) {
+      if (addr.startsWith('!')) continue;
+      const cell = ws[addr] as XLSX.CellObject;
+      if (cell && cell.t === 's' && typeof cell.v === 'string') {
+        cell.v = sanitizeExcelText(cell.v);
+      }
+    }
+  }
   const filename = `lop-nhan-sinh-tuan-${week.weekNumber}.xlsx`;
   XLSX.writeFile(workbook, filename);
   return buildWeeklySummaryRows(
@@ -308,11 +323,20 @@ export function exportWeekToExcel(
   ).length;
 }
 
+function escapeSpreadsheetFormula(raw: string): string {
+  if (/^[\s]*[=+\-@\t\r]/.test(raw)) {
+    return `'${raw}`;
+  }
+  return raw;
+}
+
 function sanitizeTsvCell(value: string | number): string {
-  return String(value ?? '')
+  if (typeof value === 'number') return String(value);
+  const cleaned = String(value ?? '')
     .replace(/\t/g, ' ')
     .replace(/\r?\n/g, ' ')
     .trim();
+  return escapeSpreadsheetFormula(cleaned);
 }
 
 export function buildWeekSummaryTsv(
@@ -710,6 +734,17 @@ export function exportPeriodSummaryToExcel(params: {
       groupSheet,
       GROUP_SHEET_NAMES[groupId]
     );
+  }
+
+  for (const sheetName of workbook.SheetNames) {
+    const ws = workbook.Sheets[sheetName];
+    for (const addr of Object.keys(ws)) {
+      if (addr.startsWith('!')) continue;
+      const cell = ws[addr] as XLSX.CellObject;
+      if (cell && cell.t === 's' && typeof cell.v === 'string') {
+        cell.v = sanitizeExcelText(cell.v);
+      }
+    }
   }
 
   const cohortSlug = slugifyVietnamese(cohortName) || 'nhan-sinh';

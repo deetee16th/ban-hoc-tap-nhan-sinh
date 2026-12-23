@@ -14,9 +14,11 @@ import { dataService } from './services/dataService';
 import {
   AccountRole,
   AppModule,
+  ClassBackupSnapshot,
   DailyLog,
   GroupId,
   GroupPresentationNoteMap,
+  isSafeHttpUrl,
   LearningHonorRecord,
   Member,
   normalizeAccountRole,
@@ -161,15 +163,16 @@ export function App() {
   const forceLogoutDueToPasswordChange = useCallback(() => {
     const activeSession = dataService.getAuthSession();
     if (!activeSession) return;
-    dataService.setAuthSession(null);
+    void dataService.logout();
     setCurrentUser(null);
+    setAccounts([]);
     setIsLearningPresentation(false);
     setIsPtPresentation(false);
     setActiveTab('dashboard');
     setPtSubTab('tracker');
     setUiSettings((prev) => ({ ...prev, gameshowUrl: '' }));
     notify(
-      'Mật khẩu tài khoản vừa được thay đổi. Vui lòng đăng nhập lại.',
+      'Phiên đăng nhập đã hết hạn hoặc mật khẩu vừa được thay đổi. Vui lòng đăng nhập lại.',
       'info'
     );
   }, [notify]);
@@ -241,19 +244,15 @@ export function App() {
       }
 
       const activeSession = dataService.getAuthSession();
-      if (activeSession) {
+      if (activeSession && dataset.accounts.length > 0) {
         const matchedAccount = dataset.accounts.find(
           (a) =>
             a.username.toLowerCase() === activeSession.username.toLowerCase() ||
             a.id === activeSession.accountId
         );
         if (matchedAccount) {
-          if (matchedAccount.password !== activeSession.password) {
-            forceLogoutDueToPasswordChange();
-          } else {
-            dataService.setAuthSession(matchedAccount);
-            setCurrentUser(matchedAccount);
-          }
+          dataService.setAuthSession(matchedAccount);
+          setCurrentUser(matchedAccount);
         }
       }
     },
@@ -280,16 +279,19 @@ export function App() {
           applyDataset(updatedDataset);
         }
       },
-      (updatedAccount) => {
+      ({ username, sessionVersion, deleted }) => {
         if (!isMounted) return;
         const activeSession = dataService.getAuthSession();
         if (
           activeSession &&
-          (updatedAccount.username.toLowerCase() ===
-            activeSession.username.toLowerCase() ||
-            updatedAccount.id === activeSession.accountId)
+          username.toLowerCase() === activeSession.username.toLowerCase()
         ) {
-          if (updatedAccount.password !== activeSession.password) {
+          if (
+            deleted ||
+            (sessionVersion !== null &&
+              typeof activeSession.sessionVersion === 'number' &&
+              sessionVersion !== activeSession.sessionVersion)
+          ) {
             forceLogoutDueToPasswordChange();
             return;
           }
@@ -457,8 +459,9 @@ export function App() {
   };
 
   const handleLogout = () => {
-    dataService.setAuthSession(null);
+    void dataService.logout();
     setCurrentUser(null);
+    setAccounts([]);
     setIsLearningPresentation(false);
     setIsPtPresentation(false);
     setActiveTab('dashboard');
@@ -497,7 +500,7 @@ export function App() {
 
   const handleClickGameshow = () => {
     const url = uiSettings.gameshowUrl?.trim();
-    if (url) {
+    if (url && isSafeHttpUrl(url)) {
       window.open(url, '_blank', 'noopener,noreferrer');
     } else {
       setIsGameshowOpen(true);
@@ -552,7 +555,7 @@ export function App() {
 
   const handleUpdateAccountDetails = async (
     accountId: string,
-    updates: { displayName: string; password: string }
+    updates: { displayName: string; newPassword?: string }
   ) => {
     const sessionBefore = dataService.getAuthSession();
     const updatedAccounts = await dataService.updateAccountDetails(
@@ -568,7 +571,12 @@ export function App() {
           a.id === sessionBefore.accountId
       );
       if (currentAccAfter) {
-        if (currentAccAfter.password !== sessionBefore.password) {
+        const updatedSelfPassword =
+          Boolean(updates.newPassword?.trim()) &&
+          (currentAccAfter.username.toLowerCase() ===
+            sessionBefore.username.toLowerCase() ||
+            currentAccAfter.id === accountId);
+        if (updatedSelfPassword) {
           forceLogoutDueToPasswordChange();
         } else {
           dataService.setAuthSession(currentAccAfter);
@@ -577,6 +585,18 @@ export function App() {
       }
     }
   };
+
+  const handleExportBackup = useCallback(() => {
+    return dataService.buildFullBackupSnapshot();
+  }, []);
+
+  const handleRestoreBackup = useCallback(
+    async (snapshot: ClassBackupSnapshot) => {
+      const restored = await dataService.restoreFromBackupSnapshot(snapshot);
+      applyDataset(restored);
+    },
+    [applyDataset]
+  );
 
   const handleSaveUiSettings = (settings: UiSettings) => {
     const saved = dataService.saveUiSettings(settings);
@@ -903,6 +923,10 @@ export function App() {
                 onDeleteMember={handleDeleteMember}
                 onSaveWeek={handleSaveWeek}
                 onDeleteWeek={handleDeleteWeek}
+                ptWeekCount={ptWeeks.length}
+                ptRecordCount={ptRecords.length}
+                onExportBackup={handleExportBackup}
+                onRestoreBackup={handleRestoreBackup}
                 onUpdateAccountDetails={handleUpdateAccountDetails}
                 onCreateAccount={handleCreateAccount}
                 onDeleteAccount={handleDeleteAccount}

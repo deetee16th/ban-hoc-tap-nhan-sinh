@@ -6,7 +6,7 @@ import {
   Settings,
   ShieldCheck,
 } from 'lucide-react';
-import { UiSettings } from '../../types';
+import { isSafeHttpUrl, UiSettings } from '../../types';
 
 interface PtSettingsViewProps {
   uiSettings: UiSettings;
@@ -44,11 +44,19 @@ export const PtSettingsView: React.FC<PtSettingsViewProps> = ({
   const handleSaveSystem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (savingSettings) return;
+    const trimmedUrl = gameshowUrl.trim();
+    if (trimmedUrl && !isSafeHttpUrl(trimmedUrl)) {
+      onNotify(
+        'Link Gameshow phải bắt đầu bằng https:// hoặc http://',
+        'info'
+      );
+      return;
+    }
     setSavingSettings(true);
     try {
       await onSavePtSettings({
         cohortName: cohortName.trim() || 'Nhân Sinh',
-        gameshowUrl: gameshowUrl.trim(),
+        gameshowUrl: trimmedUrl,
       });
       onNotify('Đã lưu cài đặt Khóa/Lớp và link Đấu Trường Vinh Danh!');
     } catch (err) {

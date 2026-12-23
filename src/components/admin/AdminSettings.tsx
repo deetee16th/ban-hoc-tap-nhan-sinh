@@ -8,15 +8,17 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
+  KeyRound,
   Plus,
-  RotateCcw,
   Search,
+  ShieldCheck,
   Trash2,
   UserPlus,
 } from 'lucide-react';
 import {
   AccountRole,
   AuthLevel,
+  ClassBackupSnapshot,
   DailyLog,
   getGroupDisplayName,
   GROUP_META,
@@ -40,9 +42,11 @@ import {
   getRoleStandardLabel,
 } from '../../utils/auth';
 import {
+  copyTextToClipboard,
   copyWeekSummaryForGoogleSheets,
   exportWeekToExcel,
 } from '../../utils/excelExport';
+import { BackupRestoreSection } from './BackupRestoreSection';
 import { LearningHonorManagerSection } from './LearningHonorManagerSection';
 import { MemberFormModal } from './MemberFormModal';
 import { UiSettingsSection } from './UiSettingsSection';
@@ -71,9 +75,13 @@ interface AdminSettingsProps {
   onDeleteMember: (memberId: string) => void;
   onSaveWeek: (week: WeekConfig) => void;
   onDeleteWeek: (weekNumber: number) => Promise<void>;
+  ptWeekCount?: number;
+  ptRecordCount?: number;
+  onExportBackup?: () => Promise<ClassBackupSnapshot>;
+  onRestoreBackup?: (snapshot: ClassBackupSnapshot) => Promise<void>;
   onUpdateAccountDetails: (
     accountId: string,
-    updates: { displayName: string; password: string }
+    updates: { displayName: string; newPassword?: string }
   ) => Promise<void>;
   onCreateAccount?: (input: {
     username: string;
@@ -104,6 +112,10 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
   onDeleteMember,
   onSaveWeek,
   onDeleteWeek,
+  ptWeekCount = 0,
+  ptRecordCount = 0,
+  onExportBackup,
+  onRestoreBackup,
   onUpdateAccountDetails,
   onCreateAccount,
   onDeleteAccount,
@@ -121,10 +133,8 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
     null
   );
 
-  // State quản lý & chỉnh sửa chi tiết tài khoản
-  const [revealedAccountIds, setRevealedAccountIds] = useState<
-    Record<string, boolean>
-  >({});
+  // State quản lý & chỉnh sửa chi tiết tài khoản (Phương án A: bcrypt 1 chiều)
+  const [showNewPwdInput, setShowNewPwdInput] = useState(false);
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
   const [editDisplayNameInput, setEditDisplayNameInput] = useState('');
   const [editPasswordInput, setEditPasswordInput] = useState('');
@@ -146,10 +156,25 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
 
   const [newAccUsername, setNewAccUsername] = useState('');
   const [newAccDisplayName, setNewAccDisplayName] = useState('');
-  const [newAccPassword, setNewAccPassword] = useState('123456');
+  const [newAccPassword, setNewAccPassword] = useState('');
   const [newAccRole, setNewAccRole] = useState<AccountRole>('banthechat');
   const [newAccGroup, setNewAccGroup] = useState<GroupId>('G1');
   const [creatingAccount, setCreatingAccount] = useState(false);
+
+  const generateStrongPasscode = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const bytes = new Uint8Array(6);
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < 6; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    let code = '';
+    for (let i = 0; i < 6; i += 1) {
+      code += chars[bytes[i] % chars.length];
+    }
+    return `NS-${code}`;
+  };
 
   const currentWeek = useMemo(
     () => weeks.find((w) => w.weekNumber === selectedWeek) ?? weeks[0],
@@ -236,18 +261,12 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
     }
   };
 
-  const toggleRevealPassword = (accountId: string) => {
-    setRevealedAccountIds((prev) => ({
-      ...prev,
-      [accountId]: !prev[accountId],
-    }));
-  };
-
   const handleStartEditAccount = (account: UserAccount) => {
     if (!isAdmin) return;
     setEditingAccountId(account.id);
     setEditDisplayNameInput(account.displayName);
-    setEditPasswordInput(account.password);
+    setEditPasswordInput('');
+    setShowNewPwdInput(false);
   };
 
   const handleSaveAccountDetails = async (account: UserAccount) => {
@@ -259,8 +278,8 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
       onNotify('Vui lòng nhập Tên hiển thị cho tài khoản.', 'info');
       return;
     }
-    if (trimmedPassword.length < 4) {
-      onNotify('Mật khẩu cần có ít nhất 4 ký tự.', 'info');
+    if (trimmedPassword && trimmedPassword.length < 4) {
+      onNotify('Mật khẩu mới cần có ít nhất 4 ký tự.', 'info');
       return;
     }
 
@@ -268,17 +287,22 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
     try {
       await onUpdateAccountDetails(account.id, {
         displayName: trimmedName,
-        password: trimmedPassword,
+        newPassword: trimmedPassword || undefined,
       });
       setEditingAccountId(null);
       setEditDisplayNameInput('');
       setEditPasswordInput('');
+      setShowNewPwdInput(false);
       onNotify(
-        `Đã cập nhật thông tin tài khoản @${account.username} (${trimmedName}).`
+        trimmedPassword
+          ? `Đã đổi mật khẩu mới cho @${account.username} và tự động đăng xuất các thiết bị cũ!`
+          : `Đã cập nhật tên hiển thị tài khoản @${account.username} (${trimmedName}).`
       );
-    } catch {
+    } catch (err) {
       onNotify(
-        `Không thể cập nhật tài khoản @${account.username} trên Supabase.`,
+        err instanceof Error
+          ? err.message
+          : `Không thể cập nhật tài khoản @${account.username} trên Supabase.`,
         'info'
       );
     } finally {
@@ -286,25 +310,12 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
     }
   };
 
-  const handleResetDefaultPassword = async (account: UserAccount) => {
-    if (!isAdmin) return;
-    setSavingAccountId(account.id);
-    try {
-      await onUpdateAccountDetails(account.id, {
-        displayName: account.displayName,
-        password: '123456',
-      });
-      setEditingAccountId(null);
-      setEditDisplayNameInput('');
-      setEditPasswordInput('');
-      onNotify(`Đã đặt lại mật khẩu tài khoản @${account.username} về 123456.`);
-    } catch {
-      onNotify(
-        `Không thể đặt lại mật khẩu cho @${account.username} trên Supabase.`,
-        'info'
-      );
-    } finally {
-      setSavingAccountId(null);
+  const handleCopyGeneratedPassword = async (pwd: string) => {
+    const ok = await copyTextToClipboard(pwd);
+    if (ok) {
+      onNotify(`Đã sao chép mật khẩu "${pwd}" — hãy dán gửi riêng qua Zalo cho cán sự!`);
+    } else {
+      onNotify('Không thể sao chép tự động, bạn vui lòng chọn và copy thủ công.', 'info');
     }
   };
 
@@ -696,8 +707,8 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
                   });
                   setNewAccUsername('');
                   setNewAccDisplayName('');
-                  setNewAccPassword('123456');
-                  onNotify(`Đã tạo tài khoản @${u} thành công.`);
+                  setNewAccPassword('');
+                  onNotify(`Đã tạo tài khoản @${u} thành công (đã mã hóa bcrypt).`);
                 } catch (err) {
                   onNotify(
                     err instanceof Error
@@ -734,7 +745,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
                   type="text"
                   value={newAccPassword}
                   onChange={(e) => setNewAccPassword(e.target.value)}
-                  placeholder="Mật khẩu"
+                  placeholder="Mật khẩu (>= 4 ký tự)"
                   className="h-10 px-3 rounded-xl bg-surface border border-slate-200 text-xs sm:text-sm font-mono text-slate-900"
                 />
                 <select
@@ -789,7 +800,6 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {accounts.map((acc) => {
-              const isRevealed = Boolean(revealedAccountIds[acc.id]);
               const isEditingAccount = editingAccountId === acc.id;
               const roleBadge = getRoleStandardLabel(acc);
               const isProtectedRoot =
@@ -815,25 +825,9 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <div className="text-xs font-medium text-slate-600">
-                        Mật khẩu:{' '}
-                        <span className="font-mono font-bold text-slate-900 tabular-nums">
-                          {isRevealed ? acc.password : '••••••'}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => toggleRevealPassword(acc.id)}
-                        aria-label={isRevealed ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                        className="tap-compact p-1.5 rounded-lg text-slate-500 hover:bg-surface hover:text-slate-800 border border-transparent hover:border-slate-200"
-                      >
-                        {isRevealed ? (
-                          <EyeOff className="w-4 h-4" />
-                        ) : (
-                          <Eye className="w-4 h-4" />
-                        )}
-                      </button>
+                    <div className="flex items-center gap-1.5 pt-1 text-xs font-semibold text-emerald-800">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>Mật khẩu đã mã hóa 1 chiều (bcrypt)</span>
                     </div>
                   </div>
 
@@ -844,7 +838,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
                           htmlFor={`acc-name-${acc.id}`}
                           className="block text-xs font-bold text-slate-700 mb-1"
                         >
-                          Tên hiển thị (name)
+                          Tên hiển thị
                         </label>
                         <input
                           id={`acc-name-${acc.id}`}
@@ -859,22 +853,70 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
                         />
                       </div>
 
-                      <div>
-                        <label
-                          htmlFor={`acc-pwd-${acc.id}`}
-                          className="block text-xs font-bold text-slate-700 mb-1"
-                        >
-                          Mật khẩu (password)
-                        </label>
-                        <input
-                          id={`acc-pwd-${acc.id}`}
-                          type="text"
-                          value={editPasswordInput}
-                          onChange={(e) => setEditPasswordInput(e.target.value)}
-                          disabled={savingAccountId === acc.id}
-                          placeholder="Nhập mật khẩu (>= 4 ký tự)"
-                          className="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-surface border border-slate-300 focus:border-emerald-500 text-sm font-mono font-semibold text-slate-900"
-                        />
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor={`acc-pwd-${acc.id}`}
+                            className="block text-xs font-bold text-slate-700"
+                          >
+                            Mật khẩu mới (để trống nếu giữ nguyên)
+                          </label>
+                          <button
+                            type="button"
+                            disabled={savingAccountId === acc.id}
+                            onClick={() => {
+                              setEditPasswordInput(generateStrongPasscode());
+                              setShowNewPwdInput(true);
+                            }}
+                            className="tap-compact text-[11px] font-bold text-teal-700 hover:underline inline-flex items-center gap-1 shrink-0"
+                          >
+                            <KeyRound className="w-3 h-3" />
+                            <span>Tạo mã ngẫu nhiên</span>
+                          </button>
+                        </div>
+
+                        <div className="relative flex items-center gap-1.5">
+                          <input
+                            id={`acc-pwd-${acc.id}`}
+                            type={showNewPwdInput ? 'text' : 'password'}
+                            value={editPasswordInput}
+                            onChange={(e) => setEditPasswordInput(e.target.value)}
+                            disabled={savingAccountId === acc.id}
+                            placeholder="Nhập mật khẩu mới (>= 4 ký tự)"
+                            className="w-full min-h-[38px] pl-3 pr-9 py-1.5 rounded-lg bg-surface border border-slate-300 focus:border-emerald-500 text-sm font-mono font-semibold text-slate-900"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowNewPwdInput((v) => !v)}
+                            aria-label={showNewPwdInput ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                            className="tap-compact absolute right-2 text-slate-500 hover:text-slate-800 p-1"
+                            style={
+                              editPasswordInput
+                                ? { right: '2.75rem' }
+                                : undefined
+                            }
+                          >
+                            {showNewPwdInput ? (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          {editPasswordInput.trim() && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleCopyGeneratedPassword(
+                                  editPasswordInput.trim()
+                                )
+                              }
+                              title="Copy mật khẩu mới gửi Zalo"
+                              className="tap-compact shrink-0 min-h-[38px] px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700"
+                            >
+                              <ClipboardCopy className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-2 pt-0.5">
@@ -886,7 +928,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
                         >
                           <Check className="w-3.5 h-3.5" />
                           <span>
-                            {savingAccountId === acc.id ? 'Đang lưu...' : 'Lưu'}
+                            {savingAccountId === acc.id ? 'Đang lưu...' : 'Lưu thay đổi'}
                           </span>
                         </button>
                         <button
@@ -908,16 +950,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
                         className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-surface hover:bg-slate-100 disabled:opacity-50 border border-slate-200 text-slate-800 font-bold text-xs"
                       >
                         <Edit3 className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Chỉnh sửa thông tin</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={savingAccountId === acc.id}
-                        onClick={() => void handleResetDefaultPassword(acc)}
-                        className="min-h-[38px] px-3 inline-flex items-center justify-center gap-1 rounded-lg bg-amber-50 hover:bg-amber-100 disabled:opacity-50 border border-amber-200 text-amber-900 font-bold text-xs tabular-nums"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>123456</span>
+                        <span>Đổi tên / Đặt mật khẩu mới</span>
                       </button>
                       {onDeleteAccount && !isProtectedRoot && (
                         <button
@@ -937,6 +970,22 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
             })}
           </div>
         </section>
+      )}
+
+      {/* Sao lưu & Khôi phục Toàn Bộ Lớp (Độc quyền Admin) */}
+      {isAdmin && onExportBackup && onRestoreBackup && (
+        <BackupRestoreSection
+          counts={{
+            members: members.length,
+            weeks: weeks.length,
+            dailyLogs: logs.length,
+            ptWeeks: ptWeekCount,
+            ptRecords: ptRecordCount,
+          }}
+          onExportBackup={onExportBackup}
+          onRestoreBackup={onRestoreBackup}
+          onNotify={onNotify}
+        />
       )}
 
           {/* Cấu hình Giao diện & Hiển thị */}

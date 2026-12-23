@@ -114,6 +114,19 @@ export function exportPtWeekToExcel(params: {
   ]);
 
   const sheet = XLSX.utils.aoa_to_sheet(aoa);
+  // Chống Spreadsheet Formula Injection cho mọi ô văn bản tự do
+  for (const addr of Object.keys(sheet)) {
+    if (addr.startsWith('!')) continue;
+    const cell = sheet[addr] as XLSX.CellObject;
+    if (
+      cell &&
+      cell.t === 's' &&
+      typeof cell.v === 'string' &&
+      /^[\s]*[=+\-@\t\r]/.test(cell.v)
+    ) {
+      cell.v = `'${cell.v}`;
+    }
+  }
   sheet['!cols'] = [
     { wch: 6 },
     { wch: 12 },

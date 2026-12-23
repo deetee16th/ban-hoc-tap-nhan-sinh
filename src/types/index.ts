@@ -377,3 +377,44 @@ export interface PtWeeklyRecord {
   nominationStatus: PtNominationStatus;
   updatedAt: string;
 }
+
+// ============================================================================
+// Sao lưu & Khôi phục toàn bộ dữ liệu lớp (Độc quyền Quản trị viên)
+// ============================================================================
+
+export interface ClassBackupSnapshot {
+  format: 'nhan-sinh-class-backup';
+  version: 1;
+  exportedAt: string;
+  cohortName: string;
+  counts: {
+    members: number;
+    weeks: number;
+    dailyLogs: number;
+    groupNotes: number;
+    learningHonors: number;
+    ptWeeks: number;
+    ptRecords: number;
+  };
+  data: {
+    members: Member[];
+    weeks: WeekConfig[];
+    dailyLogs: DailyLog[];
+    groupNotes: GroupPresentationNoteMap;
+    learningHonors: LearningHonorRecord[];
+    ptWeeks: PtWeek[];
+    ptRecords: PtWeeklyRecord[];
+    uiSettings: UiSettings;
+  };
+}
+
+export function isSafeHttpUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
