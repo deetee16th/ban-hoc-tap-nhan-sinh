@@ -1,14 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Check, RotateCcw } from 'lucide-react';
 import {
   DEFAULT_UI_SETTINGS,
-  GROUPS,
+  getGroupIds,
+  getGroupNumber,
   GroupId,
+  Member,
   UiSettings,
+  UserAccount,
 } from '../../types';
+import { GroupManagerSection } from '../common/GroupManagerSection';
 
 interface UiSettingsSectionProps {
   uiSettings: UiSettings;
+  members: Member[];
+  accounts?: UserAccount[];
   onSaveUiSettings: (next: UiSettings) => void;
   onNotify: (text: string, tone?: 'success' | 'info') => void;
 }
@@ -66,51 +72,46 @@ const ToggleRow: React.FC<ToggleRowProps> = ({
 
 export const UiSettingsSection: React.FC<UiSettingsSectionProps> = ({
   uiSettings,
+  members,
+  accounts = [],
   onSaveUiSettings,
   onNotify,
 }) => {
   const [appName, setAppName] = useState(uiSettings.appName);
   const [appSubtitle, setAppSubtitle] = useState(uiSettings.appSubtitle);
-  const [groupNames, setGroupNames] = useState<Record<GroupId, string>>({
-    ...uiSettings.groupNames,
-  });
   const isEditingRef = React.useRef(false);
+
+  const activeGroupIds = useMemo(
+    () =>
+      getGroupIds(
+        uiSettings.groupNames,
+        members.map((m) => m.group)
+      ),
+    [uiSettings.groupNames, members]
+  );
 
   useEffect(() => {
     if (isEditingRef.current) return;
     setAppName(uiSettings.appName);
     setAppSubtitle(uiSettings.appSubtitle);
-    setGroupNames({
-      G1: uiSettings.groupNames.G1,
-      G2: uiSettings.groupNames.G2,
-      G3: uiSettings.groupNames.G3,
-      G4: uiSettings.groupNames.G4,
-    });
-  }, [
-    uiSettings.appName,
-    uiSettings.appSubtitle,
-    uiSettings.groupNames.G1,
-    uiSettings.groupNames.G2,
-    uiSettings.groupNames.G3,
-    uiSettings.groupNames.G4,
-  ]);
+  }, [uiSettings.appName, uiSettings.appSubtitle]);
 
   const handleSaveTextConfig = (e: React.FormEvent) => {
     e.preventDefault();
     isEditingRef.current = false;
-    const next: UiSettings = {
+    onSaveUiSettings({
       ...uiSettings,
       appName: appName.trim() || DEFAULT_UI_SETTINGS.appName,
       appSubtitle: appSubtitle.trim(),
-      groupNames: {
-        G1: groupNames.G1.trim() || DEFAULT_UI_SETTINGS.groupNames.G1,
-        G2: groupNames.G2.trim() || DEFAULT_UI_SETTINGS.groupNames.G2,
-        G3: groupNames.G3.trim() || DEFAULT_UI_SETTINGS.groupNames.G3,
-        G4: groupNames.G4.trim() || DEFAULT_UI_SETTINGS.groupNames.G4,
-      },
-    };
-    onSaveUiSettings(next);
-    onNotify('Đã lưu cấu hình tên ứng dụng và tên 4 nhóm!');
+    });
+    onNotify('Đã lưu tên ứng dụng và dòng mô tả phụ!');
+  };
+
+  const handleSaveGroupNames = (nextGroupNames: Record<GroupId, string>) => {
+    onSaveUiSettings({
+      ...uiSettings,
+      groupNames: nextGroupNames,
+    });
   };
 
   const handleToggle = (
@@ -131,11 +132,18 @@ export const UiSettingsSection: React.FC<UiSettingsSectionProps> = ({
   };
 
   const handleResetUiDefaults = () => {
+    // Giữ nguyên các mã nhóm đang dùng để tuyệt đối không làm mất nhóm có thành viên
+    const resetGroupNames: Record<GroupId, string> = {};
+    for (const gId of activeGroupIds) {
+      resetGroupNames[gId] = `Nhóm ${getGroupNumber(gId)}`;
+    }
     onSaveUiSettings({
       ...DEFAULT_UI_SETTINGS,
-      groupNames: { ...DEFAULT_UI_SETTINGS.groupNames },
+      cohortName: uiSettings.cohortName || DEFAULT_UI_SETTINGS.cohortName,
+      gameshowUrl: uiSettings.gameshowUrl,
+      groupNames: resetGroupNames,
     });
-    onNotify('Đã khôi phục cấu hình giao diện mặc định.', 'info');
+    onNotify('Đã khôi phục cấu hình giao diện mặc định (giữ nguyên số nhóm hiện có).', 'info');
   };
 
   return (
@@ -143,10 +151,10 @@ export const UiSettingsSection: React.FC<UiSettingsSectionProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
-            Cấu hình Giao diện &amp; Hiển thị
+            Cấu hình Giao diện &amp; Nhóm
           </h2>
           <p className="text-sm text-slate-500 mt-0.5">
-            Tùy chỉnh tiêu đề, tên 4 nhóm và quyền xem báo cáo mà không cần sửa mã nguồn
+            Tùy chỉnh tiêu đề, thêm/sửa/xóa nhóm và kiểm soát hiển thị báo cáo mà không cần sửa mã nguồn
           </p>
         </div>
 
@@ -160,7 +168,7 @@ export const UiSettingsSection: React.FC<UiSettingsSectionProps> = ({
         </button>
       </div>
 
-      {/* Form Tên ứng dụng, Mô tả phụ & Tên 4 nhóm */}
+      {/* Form Tên ứng dụng & Mô tả phụ */}
       <form
         onSubmit={handleSaveTextConfig}
         onFocusCapture={() => {
@@ -208,47 +216,29 @@ export const UiSettingsSection: React.FC<UiSettingsSectionProps> = ({
         </div>
 
         <div>
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-            Tùy chỉnh tên 4 nhóm (G1 – G4)
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {GROUPS.map((groupId) => (
-              <div key={groupId}>
-                <label
-                  htmlFor={`cfg-group-${groupId}`}
-                  className="block text-xs font-bold text-slate-500 mb-1"
-                >
-                  Mã {groupId}
-                </label>
-                <input
-                  id={`cfg-group-${groupId}`}
-                  type="text"
-                  value={groupNames[groupId]}
-                  onChange={(e) =>
-                    setGroupNames((prev) => ({
-                      ...prev,
-                      [groupId]: e.target.value,
-                    }))
-                  }
-                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-50 focus:bg-surface border border-slate-200 text-sm font-bold text-slate-900"
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div>
           <button
             type="submit"
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition-colors"
           >
             <Check className="w-4 h-4" />
-            <span>Lưu tên hiển thị</span>
+            <span>Lưu tên ứng dụng</span>
           </button>
         </div>
       </form>
 
-      {/* 3 Nút gạt kiểm soát hiển thị */}
+      {/* Quản lý Nhóm động: Thêm / Sửa tên / Xóa nhóm */}
+      <div className="pt-4 border-t border-slate-200/80">
+        <GroupManagerSection
+          uiSettings={uiSettings}
+          members={members}
+          accounts={accounts}
+          accent="emerald"
+          onSaveGroupNames={handleSaveGroupNames}
+          onNotify={onNotify}
+        />
+      </div>
+
+      {/* Các nút gạt kiểm soát hiển thị */}
       <div className="space-y-3 pt-4 border-t border-slate-200/80">
         <div className="text-xs font-bold uppercase tracking-wider text-slate-600">
           Kiểm soát hiển thị Báo cáo cho Học viên &amp; Cán sự nhóm
@@ -256,11 +246,11 @@ export const UiSettingsSection: React.FC<UiSettingsSectionProps> = ({
 
         <ToggleRow
           id="toggle-show-group-summary"
-          title="Hiển thị phần Tổng kết 4 nhóm ở trang Báo cáo"
+          title={`Hiển thị phần Tổng kết ${activeGroupIds.length} nhóm ở trang Báo cáo`}
           description="Khi tắt, trang Báo cáo tuần chỉ hiển thị 4 thẻ tổng quan chính."
           checked={uiSettings.showGroupSummary}
           onToggle={() =>
-            handleToggle('showGroupSummary', 'Hiển thị Tổng kết 4 nhóm')
+            handleToggle('showGroupSummary', 'Hiển thị Tổng kết các nhóm')
           }
         />
 
@@ -276,7 +266,7 @@ export const UiSettingsSection: React.FC<UiSettingsSectionProps> = ({
 
         <ToggleRow
           id="toggle-group-officer-view-others"
-          title="Cho phép cán sự nhóm (nhom1 – nhom4) xem tổng kết các nhóm khác"
+          title="Cho phép cán sự nhóm xem tổng kết các nhóm khác"
           description="Khi tắt, tài khoản nhóm chỉ thấy thẻ tổng kết của đúng nhóm mình trên Báo cáo tuần."
           checked={uiSettings.allowGroupOfficerViewOtherGroups}
           onToggle={() =>

@@ -4,7 +4,8 @@ import {
   CheckInSessionMode,
   DailyLog,
   getGroupDisplayName,
-  GROUPS,
+  getGroupGridColsClass,
+  getGroupIds,
   GroupId,
   Member,
   normalizeGroupId,
@@ -77,10 +78,19 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
     return normalizeGroupId(lockedGroup) ?? getLockedGroup(currentAccount);
   }, [lockedGroup, currentAccount]);
 
+  const activeGroupIds = useMemo(
+    () =>
+      getGroupIds(
+        groupNames,
+        members.map((m) => m.group)
+      ),
+    [groupNames, members]
+  );
+
   const [sessionMode, setSessionMode] =
     useState<CheckInSessionMode>('morning');
   const [selectedGroup, setSelectedGroup] = useState<GroupId>(
-    resolvedLockedGroup ?? 'G1'
+    resolvedLockedGroup ?? activeGroupIds[0] ?? 'G1'
   );
   const todayIso = useMemo(() => getTodayIsoLocal(), []);
   const [selectedDate, setSelectedDate] = useState<string>(() =>
@@ -94,8 +104,13 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
   useEffect(() => {
     if (resolvedLockedGroup) {
       setSelectedGroup(resolvedLockedGroup);
+    } else if (
+      activeGroupIds.length > 0 &&
+      !activeGroupIds.includes(selectedGroup)
+    ) {
+      setSelectedGroup(activeGroupIds[0]);
     }
-  }, [resolvedLockedGroup]);
+  }, [resolvedLockedGroup, activeGroupIds, selectedGroup]);
 
   // Tự động chọn đúng ngày học hôm nay (hoặc buổi gần nhất) khi đổi tuần hoặc khi danh sách ngày thay đổi
   useEffect(() => {
@@ -158,18 +173,19 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
 
   // Thống kê số lượng đã chấm theo từng buổi (chỉ tính học viên đủ điều kiện ngày này)
   const groupProgress = useMemo(() => {
-    const progress: Record<GroupId, { done: number; total: number }> = {
-      G1: { done: 0, total: 0 },
-      G2: { done: 0, total: 0 },
-      G3: { done: 0, total: 0 },
-      G4: { done: 0, total: 0 },
-    };
+    const progress: Record<GroupId, { done: number; total: number }> = {};
+    for (const gId of activeGroupIds) {
+      progress[gId] = { done: 0, total: 0 };
+    }
 
     if (!selectedDate) return progress;
 
     for (const member of members) {
       if (!isMemberEligibleOnDate(member, selectedDate)) continue;
       const memberGroup = normalizeGroupId(member.group) ?? 'G1';
+      if (!progress[memberGroup]) {
+        progress[memberGroup] = { done: 0, total: 0 };
+      }
       progress[memberGroup].total += 1;
       const log = dateLogByMember.get(member.id);
       if (!log) continue;
@@ -183,9 +199,9 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
       }
     }
     return progress;
-  }, [members, dateLogByMember, sessionMode, selectedDate]);
+  }, [members, dateLogByMember, sessionMode, selectedDate, activeGroupIds]);
 
-  const activeGroupStat = groupProgress[activeGroup];
+  const activeGroupStat = groupProgress[activeGroup] ?? { done: 0, total: 0 };
   const progressPercent =
     activeGroupStat.total > 0
       ? Math.round((activeGroupStat.done / activeGroupStat.total) * 100)
@@ -376,7 +392,7 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
                 <span>Nhóm phụ trách của tài khoản</span>
               </>
             ) : (
-              <span>Chọn Nhóm để chấm / chấm hộ (4 nhóm G1 – G4)</span>
+              <span>Chọn Nhóm để chấm / chấm hộ ({activeGroupIds.length} nhóm)</span>
             )}
           </div>
 
@@ -389,8 +405,8 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
                 <div>
                   <div className="text-sm font-extrabold text-slate-900 tabular-nums">
                     Đang chấm {getGroupDisplayName(resolvedLockedGroup, groupNames)} (
-                    {groupProgress[resolvedLockedGroup].done}/
-                    {groupProgress[resolvedLockedGroup].total} đã chấm)
+                    {groupProgress[resolvedLockedGroup]?.done ?? 0}/
+                    {groupProgress[resolvedLockedGroup]?.total ?? 0} đã chấm)
                   </div>
                   <div className="text-xs font-medium text-emerald-800">
                     {currentAccount?.displayName ?? 'Cán sự nhóm'} chỉ xem và chấm điểm cho nhóm phụ trách
@@ -403,10 +419,10 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
               </span>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {GROUPS.map((groupId) => {
+            <div className={`grid gap-2.5 ${getGroupGridColsClass(activeGroupIds.length)}`}>
+              {activeGroupIds.map((groupId) => {
                 const active = activeGroup === groupId;
-                const stat = groupProgress[groupId];
+                const stat = groupProgress[groupId] ?? { done: 0, total: 0 };
 
                 return (
                   <button

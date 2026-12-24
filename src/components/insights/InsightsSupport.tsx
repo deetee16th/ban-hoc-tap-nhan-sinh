@@ -3,8 +3,8 @@ import { Award } from 'lucide-react';
 import {
   DailyLog,
   getGroupDisplayName,
-  GROUP_META,
-  GROUPS,
+  getGroupIds,
+  getGroupVisualMeta,
   GroupId,
   LearningHonorRecord,
   Member,
@@ -36,6 +36,21 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
   onSelectWeek,
 }) => {
   const [groupFilter, setGroupFilter] = useState<'ALL' | GroupId>('ALL');
+
+  const activeGroupIds = useMemo(
+    () =>
+      getGroupIds(
+        groupNames,
+        members.map((m) => m.group)
+      ),
+    [groupNames, members]
+  );
+
+  React.useEffect(() => {
+    if (groupFilter !== 'ALL' && !activeGroupIds.includes(groupFilter)) {
+      setGroupFilter('ALL');
+    }
+  }, [activeGroupIds, groupFilter]);
 
   const currentWeek = useMemo(
     () => weeks.find((w) => w.weekNumber === selectedWeek) ?? weeks[0],
@@ -130,7 +145,7 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
               >
                 Cả lớp
               </button>
-              {GROUPS.map((g) => (
+              {activeGroupIds.map((g) => (
                 <button
                   key={g}
                   type="button"
@@ -172,7 +187,7 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
           ) : (
             <div className="space-y-3">
               {filteredHighlights.map(({ log, member }) => {
-                const meta = GROUP_META[member.group];
+                const meta = getGroupVisualMeta(member.group);
                 return (
                   <article
                     key={log.id}
@@ -233,7 +248,7 @@ export const InsightsSupport: React.FC<InsightsSupportProps> = ({
           ) : (
             <div className="space-y-4">
               {filteredSupport.map((item) => {
-                const meta = GROUP_META[item.member.group];
+                const meta = getGroupVisualMeta(item.member.group);
                 return (
                   <article
                     key={item.member.id}

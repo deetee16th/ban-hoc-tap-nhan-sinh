@@ -15,8 +15,8 @@ import {
 import {
   AuthLevel,
   getGroupDisplayName,
-  GROUP_META,
-  GROUPS,
+  getGroupIds,
+  getGroupVisualMeta,
   GroupId,
   Member,
   PtNominationStatus,
@@ -105,7 +105,7 @@ const PtHonorReviewRow: React.FC<PtHonorRowProps> = React.memo(
       setConfirmingDirectApprove(false);
     }, [status]);
 
-    const meta = GROUP_META[member.group];
+    const meta = getGroupVisualMeta(member.group);
     const canEditNote =
       canApprove || (canNominate && (status === 'none' || status === 'pending'));
 
@@ -597,6 +597,24 @@ export const PtHonorManagerSection: React.FC<PtHonorManagerSectionProps> = ({
     return null;
   }
 
+  const activeGroupIds = useMemo(
+    () =>
+      getGroupIds(
+        groupNames,
+        members.map((m) => m.group)
+      ),
+    [groupNames, members]
+  );
+
+  useEffect(() => {
+    if (
+      manualGroupFilter !== 'ALL' &&
+      !activeGroupIds.includes(manualGroupFilter)
+    ) {
+      setManualGroupFilter('ALL');
+    }
+  }, [activeGroupIds, manualGroupFilter]);
+
   return (
     <section className="bg-surface rounded-2xl border border-slate-200 shadow-soft p-4 sm:p-5 space-y-4">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3.5 border-b border-slate-200">
@@ -778,8 +796,10 @@ export const PtHonorManagerSection: React.FC<PtHonorManagerSectionProps> = ({
                     }
                     className="h-9 px-3 rounded-xl bg-surface border border-slate-200 text-xs font-bold text-slate-800"
                   >
-                    <option value="ALL">Tất cả 4 nhóm</option>
-                    {GROUPS.map((g) => (
+                    <option value="ALL">
+                      Tất cả {activeGroupIds.length} nhóm
+                    </option>
+                    {activeGroupIds.map((g) => (
                       <option key={g} value={g}>
                         {getGroupDisplayName(g, groupNames)}
                       </option>

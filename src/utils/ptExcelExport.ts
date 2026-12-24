@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx';
 import {
   getGroupDisplayName,
-  GROUPS,
+  getGroupIds,
   GroupId,
   Member,
   PtNominationStatus,
@@ -34,7 +34,17 @@ export function exportPtWeekToExcel(params: {
 }): number {
   const { week, members, allRecords, cohortName, groupNames } = params;
   const dayColumns = getPtWeekDayColumns(week.startDate);
-  const summary = computePtWeekDashboard(week, undefined, members, allRecords);
+  const activeGroupIds = getGroupIds(
+    groupNames,
+    members.map((m) => m.group)
+  );
+  const summary = computePtWeekDashboard(
+    week,
+    undefined,
+    members,
+    allRecords,
+    activeGroupIds
+  );
 
   const headers: string[] = [
     'STT',
@@ -80,10 +90,8 @@ export function exportPtWeekToExcel(params: {
   // Khoảng cách 1 dòng trước phần tổng hợp
   aoa.push([]);
 
-  for (const g of GROUPS) {
-    const gs = summary.groupSummaries.find((item) => item.group === g);
-    if (!gs) continue;
-    const label = getGroupDisplayName(g, groupNames);
+  for (const gs of summary.groupSummaries) {
+    const label = getGroupDisplayName(gs.group, groupNames);
     aoa.push([
       '',
       label,

@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS public.members (
   id TEXT PRIMARY KEY,
   stt INTEGER NOT NULL CHECK (stt > 0),
   full_name TEXT NOT NULL CHECK (char_length(trim(full_name)) > 0),
-  group_code TEXT NOT NULL CHECK (group_code IN ('G1', 'G2', 'G3', 'G4')),
+  group_code TEXT NOT NULL CHECK (group_code ~ '^G[1-9][0-9]*$'),
   role TEXT NOT NULL DEFAULT 'Thành viên' CHECK (
     role IN ('Trưởng ban học tập', 'Ban học tập', 'Trưởng nhóm', 'Phó nhóm', 'Thành viên')
   ),
@@ -23,13 +23,7 @@ CREATE TABLE IF NOT EXISTS public.members (
   final_goal TEXT NOT NULL DEFAULT '' CHECK (final_goal IN ('', '5km', '10km', '15km', '21km')),
   is_active BOOLEAN NOT NULL DEFAULT true,
   group_number INTEGER GENERATED ALWAYS AS (
-    CASE group_code
-      WHEN 'G1' THEN 1
-      WHEN 'G2' THEN 2
-      WHEN 'G3' THEN 3
-      WHEN 'G4' THEN 4
-      ELSE 1
-    END
+    CASE WHEN group_code ~ '^G[0-9]+$' THEN substring(group_code FROM 2)::INTEGER ELSE 1 END
   ) STORED,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -142,7 +136,7 @@ CREATE TABLE IF NOT EXISTS public.app_settings (
   id TEXT PRIMARY KEY DEFAULT 'default',
   app_name TEXT NOT NULL DEFAULT 'Lớp Nhân Sinh',
   app_subtitle TEXT NOT NULL DEFAULT 'Quản lý học tập & rèn luyện',
-  group_names JSONB NOT NULL DEFAULT '{"G1":"Nhóm 1","G2":"Nhóm 2","G3":"Nhóm 3","G4":"Nhóm 4"}'::JSONB,
+  group_names JSONB NOT NULL DEFAULT '{"G1":"Nhóm 1","G2":"Nhóm 2","G3":"Nhóm 3"}'::JSONB,
   show_group_summary BOOLEAN NOT NULL DEFAULT true,
   show_percentage BOOLEAN NOT NULL DEFAULT false,
   allow_group_officer_view_other_groups BOOLEAN NOT NULL DEFAULT true,
@@ -162,7 +156,7 @@ ALTER TABLE public.app_settings
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.group_notes (
   week_number INTEGER NOT NULL REFERENCES public.weeks (week_number) ON DELETE CASCADE,
-  group_code TEXT NOT NULL CHECK (group_code IN ('G1', 'G2', 'G3', 'G4')),
+  group_code TEXT NOT NULL CHECK (group_code ~ '^G[1-9][0-9]*$'),
   content TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (week_number, group_code)

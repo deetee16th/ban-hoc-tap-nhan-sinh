@@ -16,8 +16,8 @@ import {
   AuthLevel,
   DailyLog,
   getGroupDisplayName,
-  GROUP_META,
-  GROUPS,
+  getGroupIds,
+  getGroupVisualMeta,
   GroupId,
   LearningHonorRecord,
   Member,
@@ -170,7 +170,7 @@ const HonorReviewRow: React.FC<HonorRowItemProps> = React.memo(
       setConfirmingDirectApprove(false);
     }, [status]);
 
-    const meta = GROUP_META[member.group];
+    const meta = getGroupVisualMeta(member.group);
 
     const canEditReason =
       canApprove || (canNominate && (status === 'none' || status === 'pending'));
@@ -464,9 +464,28 @@ export const LearningHonorManagerSection: React.FC<
   );
   const [manualSearch, setManualSearch] = useState('');
 
+  const activeGroupIds = useMemo(
+    () =>
+      getGroupIds(
+        groupNames,
+        members.map((m) => m.group)
+      ),
+    [groupNames, members]
+  );
+
   useEffect(() => {
     setManualGroupFilter(lockedGroup ?? 'ALL');
   }, [lockedGroup]);
+
+  useEffect(() => {
+    if (
+      !lockedGroup &&
+      manualGroupFilter !== 'ALL' &&
+      !activeGroupIds.includes(manualGroupFilter)
+    ) {
+      setManualGroupFilter('ALL');
+    }
+  }, [activeGroupIds, lockedGroup, manualGroupFilter]);
 
   const currentWeek = useMemo(
     () => weeks.find((w) => w.weekNumber === selectedWeek) ?? weeks[0],
@@ -854,8 +873,10 @@ export const LearningHonorManagerSection: React.FC<
                     }
                     className="h-9 px-3 rounded-xl bg-surface border border-slate-200 text-xs font-bold text-slate-800"
                   >
-                    <option value="ALL">Tất cả 4 nhóm</option>
-                    {GROUPS.map((g) => (
+                    <option value="ALL">
+                      Tất cả {activeGroupIds.length} nhóm
+                    </option>
+                    {activeGroupIds.map((g) => (
                       <option key={g} value={g}>
                         {getGroupDisplayName(g, groupNames)}
                       </option>

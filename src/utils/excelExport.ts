@@ -2,7 +2,8 @@ import * as XLSX from 'xlsx';
 import {
   DailyLog,
   getGroupDisplayName,
-  GROUPS,
+  getGroupIds,
+  getGroupSheetName,
   GroupId,
   LearningHonorRecord,
   Member,
@@ -38,13 +39,6 @@ export interface WeeklySummaryExportRow {
   'Vinh danh tuần': string;
   'Ghi chú': string;
 }
-
-const GROUP_SHEET_NAMES: Record<GroupId, string> = {
-  G1: 'Nhom_1',
-  G2: 'Nhom_2',
-  G3: 'Nhom_3',
-  G4: 'Nhom_4',
-};
 
 function getMemberLifecycleLabel(member: Member, week: WeekConfig): string {
   if (member.status === 'inactive') {
@@ -244,8 +238,12 @@ export function buildWeekWorkbook(
   ];
   XLSX.utils.book_append_sheet(workbook, summarySheet, 'Tong_hop_tuan');
 
-  // Sheet 2..5: Nhom_1 .. Nhom_4
-  for (const groupId of GROUPS) {
+  // Sheet 2..N: Nhom_1 .. Nhom_N
+  const activeGroupIds = getGroupIds(
+    groupNames,
+    members.map((m) => m.group)
+  );
+  for (const groupId of activeGroupIds) {
     const groupRows = buildGroupDetailRows(week, groupId, members, logs);
     const groupSheet = XLSX.utils.json_to_sheet(
       groupRows.length > 0
@@ -276,7 +274,7 @@ export function buildWeekWorkbook(
     XLSX.utils.book_append_sheet(
       workbook,
       groupSheet,
-      GROUP_SHEET_NAMES[groupId]
+      getGroupSheetName(groupId)
     );
   }
 
@@ -540,22 +538,30 @@ export function buildPeriodSummaryExportRows(
 
   if (lockedGroupFilter) {
     const grpAgg = report.groupAggregates[lockedGroupFilter];
-    const grpName = getGroupDisplayName(lockedGroupFilter, groupNames);
-    memberExportRows.push(
-      buildAggregateSummaryExportRow(
-        `TỔNG ${grpName.toUpperCase()}`,
-        grpName,
-        grpAgg
-      )
-    );
+    if (grpAgg) {
+      const grpName = getGroupDisplayName(lockedGroupFilter, groupNames);
+      memberExportRows.push(
+        buildAggregateSummaryExportRow(
+          `TỔNG ${grpName.toUpperCase()}`,
+          grpName,
+          grpAgg
+        )
+      );
+    }
   } else {
-    for (const g of GROUPS) {
+    const activeGroupIds = getGroupIds(
+      groupNames,
+      Object.keys(report.groupAggregates)
+    );
+    for (const g of activeGroupIds) {
+      const grpAgg = report.groupAggregates[g];
+      if (!grpAgg) continue;
       const grpName = getGroupDisplayName(g, groupNames);
       memberExportRows.push(
         buildAggregateSummaryExportRow(
           `TỔNG ${grpName.toUpperCase()}`,
           grpName,
-          report.groupAggregates[g]
+          grpAgg
         )
       );
     }
@@ -695,7 +701,11 @@ export function exportPeriodSummaryToExcel(params: {
   ];
   XLSX.utils.book_append_sheet(workbook, summarySheet, 'Tong_hop_ca_lop');
 
-  const targetGroups = lockedGroupFilter ? [lockedGroupFilter] : GROUPS;
+  const activeGroupIds = getGroupIds(
+    groupNames,
+    members.map((m) => m.group)
+  );
+  const targetGroups = lockedGroupFilter ? [lockedGroupFilter] : activeGroupIds;
   for (const groupId of targetGroups) {
     const groupRows = buildPeriodGroupDetailRows(
       report.studyDates,
@@ -732,7 +742,7 @@ export function exportPeriodSummaryToExcel(params: {
     XLSX.utils.book_append_sheet(
       workbook,
       groupSheet,
-      GROUP_SHEET_NAMES[groupId]
+      getGroupSheetName(groupId)
     );
   }
 
@@ -840,10 +850,15 @@ export function buildPeriodSummaryZaloText(params: {
   ];
 
   if (!lockedGroupFilter) {
-    lines.push('', '2. TỔNG KẾT 4 NHÓM:');
-    for (const g of GROUPS) {
-      const grpName = getGroupDisplayName(g, groupNames);
+    const activeGroupIds = getGroupIds(
+      groupNames,
+      Object.keys(report.groupAggregates)
+    );
+    lines.push('', `2. TỔNG KẾT ${activeGroupIds.length} NHÓM:`);
+    for (const g of activeGroupIds) {
       const ga = report.groupAggregates[g];
+      if (!ga) continue;
+      const grpName = getGroupDisplayName(g, groupNames);
       lines.push(
         `- ${grpName}: Đạt chuẩn ${ga.qualifiedMemberCount}/${ga.memberCount} (${ga.qualifiedMemberRate}%) | Đúng giờ ${ga.onTimeRate}% | Cam ${ga.cameraRate}% | Bài ${ga.homeworkRate}%`
       );

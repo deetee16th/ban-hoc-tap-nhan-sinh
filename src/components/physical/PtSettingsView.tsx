@@ -6,16 +6,19 @@ import {
   Settings,
   ShieldCheck,
 } from 'lucide-react';
-import { isSafeHttpUrl, UiSettings } from '../../types';
+import { GroupId, isSafeHttpUrl, Member, UiSettings } from '../../types';
+import { GroupManagerSection } from '../common/GroupManagerSection';
 
 interface PtSettingsViewProps {
   uiSettings: UiSettings;
+  members?: Member[];
   isAdmin: boolean;
   embedded?: boolean;
   onSavePtSettings: (input: {
     cohortName: string;
     gameshowUrl: string;
   }) => Promise<void>;
+  onSaveUiSettings?: (settings: UiSettings) => void;
   onTogglePhysicalPrevHonors: () => void;
   onJumpToAccountAdmin?: () => void;
   onNotify: (text: string, tone?: 'success' | 'info') => void;
@@ -23,9 +26,11 @@ interface PtSettingsViewProps {
 
 export const PtSettingsView: React.FC<PtSettingsViewProps> = ({
   uiSettings,
+  members = [],
   isAdmin,
   embedded = false,
   onSavePtSettings,
+  onSaveUiSettings,
   onTogglePhysicalPrevHonors,
   onJumpToAccountAdmin,
   onNotify,
@@ -147,6 +152,24 @@ export const PtSettingsView: React.FC<PtSettingsViewProps> = ({
           </button>
         </form>
       </section>
+
+      {/* Quản lý Nhóm động (dùng chung cho cả Ban Học Tập & Ban Thể Chất) */}
+      {onSaveUiSettings && (
+        <section className="rounded-2xl bg-surface border border-slate-200 shadow-soft p-5 sm:p-6 space-y-4">
+          <GroupManagerSection
+            uiSettings={uiSettings}
+            members={members}
+            accent="teal"
+            onSaveGroupNames={(nextGroupNames: Record<GroupId, string>) =>
+              onSaveUiSettings({
+                ...uiSettings,
+                groupNames: nextGroupNames,
+              })
+            }
+            onNotify={onNotify}
+          />
+        </section>
+      )}
 
       {/* Công tắc ẩn/hiện Banner Vinh Danh Tuần Trước Thể Chất */}
       <section className="rounded-2xl bg-surface border border-slate-200 shadow-soft p-5 sm:p-6 space-y-3">

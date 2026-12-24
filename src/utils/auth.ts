@@ -1,5 +1,6 @@
 import {
   AuthLevel,
+  getGroupDisplayName,
   GroupId,
   normalizeAccountRole,
   normalizeGroupId,
@@ -80,7 +81,10 @@ export function getAccountBadgeText(account: UserAccount | null): string {
   return account.displayName;
 }
 
-export function getRoleStandardLabel(account: UserAccount | null): string {
+export function getRoleStandardLabel(
+  account: UserAccount | null,
+  groupNames?: Record<GroupId, string>
+): string {
   if (!account) return 'Xem công khai';
   const level = getAuthLevel(account);
   switch (level) {
@@ -93,10 +97,7 @@ export function getRoleStandardLabel(account: UserAccount | null): string {
     case 'group':
     case 'group_officer': {
       const grp = getLockedGroup(account);
-      if (grp === 'G1') return 'Nhóm 1';
-      if (grp === 'G2') return 'Nhóm 2';
-      if (grp === 'G3') return 'Nhóm 3';
-      if (grp === 'G4') return 'Nhóm 4';
+      if (grp) return getGroupDisplayName(grp, groupNames);
       return 'Nhóm';
     }
     default:

@@ -1,9 +1,10 @@
 import {
   DailyLog,
-  GROUPS,
+  getGroupIds,
   GroupId,
   Member,
   PtWeek,
+  sortGroupIds,
   WeekConfig,
 } from '../types';
 
@@ -351,7 +352,8 @@ export function computeWeeklyDashboard(
   members: Member[],
   logs: DailyLog[],
   weekNumber: number,
-  studyDates?: string[]
+  studyDates?: string[],
+  groupIds?: GroupId[]
 ): WeeklyDashboardStats {
   const weekLogs = filterWeekLogs(members, logs, weekNumber, studyDates);
 
@@ -542,8 +544,16 @@ export function computeWeeklyDashboard(
     cameraOff,
   };
 
-  // Tổng kết 4 nhóm cố định theo thứ tự Nhóm 1 -> Nhóm 4 (không xếp hạng)
-  const groupSummaries: GroupSummaryItem[] = GROUPS.map((group) => {
+  // Tổng kết các nhóm cố định theo thứ tự số học (G1 -> G2 -> G3...) không xếp hạng
+  const resolvedGroups =
+    groupIds && groupIds.length > 0
+      ? sortGroupIds([...groupIds, ...effectiveMembers.map((m) => m.group)])
+      : getGroupIds(
+          undefined,
+          effectiveMembers.map((m) => m.group)
+        );
+
+  const groupSummaries: GroupSummaryItem[] = resolvedGroups.map((group) => {
     const groupMembers = effectiveMembers.filter((m) => m.group === group);
     const memberCount = groupMembers.length;
 
@@ -596,14 +606,9 @@ export function computeWeeklyDashboard(
     };
   });
 
-  const qualifiedByGroup: Record<GroupId, Member[]> = {
-    G1: [],
-    G2: [],
-    G3: [],
-    G4: [],
-  };
+  const qualifiedByGroup: Record<GroupId, Member[]> = {};
 
-  for (const group of GROUPS) {
+  for (const group of resolvedGroups) {
     qualifiedByGroup[group] = effectiveMembers
       .filter((m) => m.group === group && qualifiedMemberIds.has(m.id))
       .sort((a, b) => a.stt - b.stt);

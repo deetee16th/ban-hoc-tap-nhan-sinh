@@ -19,6 +19,7 @@ import {
   DEFAULT_UI_SETTINGS,
   FINAL_GOAL_OPTIONS,
   FinalGoal,
+  getGroupNumber,
   getGroupPresentationNoteKey,
   GroupId,
   GroupPresentationNoteMap,
@@ -34,6 +35,7 @@ import {
   PtNominationStatus,
   PtWeek,
   PtWeeklyRecord,
+  sortGroupIds,
   UiSettings,
   UserAccount,
   WeekConfig,
@@ -462,6 +464,26 @@ function normalizeWeekOrder(weeks: WeekConfig[]): WeekConfig[] {
   return [...weeks].sort((a, b) => a.weekNumber - b.weekNumber);
 }
 
+function sanitizeGroupNamesMap(
+  rawGroupNames: unknown
+): Record<GroupId, string> {
+  const result: Record<GroupId, string> = {};
+  if (rawGroupNames && typeof rawGroupNames === 'object' && !Array.isArray(rawGroupNames)) {
+    const entries = Object.entries(rawGroupNames as Record<string, unknown>);
+    const validKeys = sortGroupIds(entries.map(([k]) => k));
+    for (const key of validKeys) {
+      const matched = entries.find(([k]) => normalizeGroupId(k) === key);
+      const rawVal = matched ? String(matched[1] ?? '').trim() : '';
+      const num = getGroupNumber(key);
+      result[key] = rawVal || (num < 9999 ? `Nhóm ${num}` : key);
+    }
+  }
+  if (Object.keys(result).length === 0) {
+    return { ...DEFAULT_UI_SETTINGS.groupNames };
+  }
+  return result;
+}
+
 function sanitizeUiSettings(
   raw: Partial<UiSettings> | null | undefined
 ): UiSettings {
@@ -477,12 +499,7 @@ function sanitizeUiSettings(
       typeof raw.appSubtitle === 'string'
         ? raw.appSubtitle.trim()
         : defaults.appSubtitle,
-    groupNames: {
-      G1: raw.groupNames?.G1?.trim() || defaults.groupNames.G1,
-      G2: raw.groupNames?.G2?.trim() || defaults.groupNames.G2,
-      G3: raw.groupNames?.G3?.trim() || defaults.groupNames.G3,
-      G4: raw.groupNames?.G4?.trim() || defaults.groupNames.G4,
-    },
+    groupNames: sanitizeGroupNamesMap(raw.groupNames),
     showGroupSummary:
       typeof raw.showGroupSummary === 'boolean'
         ? raw.showGroupSummary

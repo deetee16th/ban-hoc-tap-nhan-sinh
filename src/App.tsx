@@ -16,6 +16,7 @@ import {
   AppModule,
   ClassBackupSnapshot,
   DailyLog,
+  getGroupIds,
   GroupId,
   GroupPresentationNoteMap,
   isSafeHttpUrl,
@@ -424,15 +425,25 @@ export function App() {
     [weeks, selectedWeek]
   );
 
+  const activeGroupIds = useMemo(
+    () =>
+      getGroupIds(
+        uiSettings.groupNames,
+        members.map((m) => m.group)
+      ),
+    [uiSettings.groupNames, members]
+  );
+
   const sidebarSummary = useMemo(
     () =>
       computeWeeklyDashboard(
         members,
         logs,
         selectedWeek,
-        currentWeek?.studyDates
+        currentWeek?.studyDates,
+        activeGroupIds
       ),
-    [members, logs, selectedWeek, currentWeek]
+    [members, logs, selectedWeek, currentWeek, activeGroupIds]
   );
 
   const dashboardGroupFilter = useMemo(() => {
@@ -974,6 +985,7 @@ export function App() {
             onSavePtRecord={handleSavePtRecord}
             onDeletePtRecord={handleDeletePtRecord}
             onSavePtSystemSettings={handleSavePtSystemSettings}
+            onSaveUiSettings={handleSaveUiSettings}
             onTogglePhysicalPrevHonors={handleTogglePhysicalPrevHonors}
             onJumpToAccountAdmin={() => {
               setActiveModule('learning');

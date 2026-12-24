@@ -4,6 +4,7 @@ import {
   AuthLevel,
   DailyLog,
   getGroupDisplayName,
+  getGroupIds,
   getGroupPresentationNoteKey,
   GroupId,
   GroupPresentationNoteMap,
@@ -114,15 +115,25 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
   const canToggleLearningPrevHonors =
     authLevel === 'admin' || authLevel === 'banhoctap';
 
+  const activeGroupIds = useMemo(
+    () =>
+      getGroupIds(
+        uiSettings.groupNames,
+        members.map((m) => m.group)
+      ),
+    [uiSettings.groupNames, members]
+  );
+
   const stats = useMemo(
     () =>
       computeWeeklyDashboard(
         members,
         logs,
         selectedWeek,
-        currentWeek?.studyDates
+        currentWeek?.studyDates,
+        activeGroupIds
       ),
-    [members, logs, selectedWeek, currentWeek]
+    [members, logs, selectedWeek, currentWeek, activeGroupIds]
   );
 
   const visibleGroupSummaries = useMemo(() => {
@@ -220,7 +231,7 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
               <div className="inline-flex rounded-xl bg-white/10 p-1 border border-white/20">
                 {[
                   { id: 'all', label: 'Toàn cảnh' },
-                  { id: 'overview', label: 'KPI & 4 Nhóm' },
+                  { id: 'overview', label: 'KPI & Các Nhóm' },
                   { id: 'members', label: 'Danh sách cá nhân' },
                 ].map((opt) => (
                   <button
@@ -373,7 +384,7 @@ export const WeeklyDashboard: React.FC<WeeklyDashboardProps> = ({
             />
           ) : isAdmin ? (
             <div className="rounded-2xl bg-slate-50 border border-slate-200 px-4 py-3 text-xs sm:text-sm text-slate-600">
-              Phần <strong>Tổng kết 4 nhóm</strong> đang được tắt trong mục{' '}
+              Phần <strong>Tổng kết các nhóm</strong> đang được tắt trong mục{' '}
               <em>Cấu hình Giao diện &amp; Hiển thị</em> (Tab Quản Lý Lớp).
             </div>
           ) : null}

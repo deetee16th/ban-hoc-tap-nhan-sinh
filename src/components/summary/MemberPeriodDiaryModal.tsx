@@ -11,7 +11,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { GROUP_META, GroupId } from '../../types';
+import { getGroupVisualMeta, GroupId } from '../../types';
 import {
   formatDateVN,
   getWeekdayVN,
@@ -114,7 +114,7 @@ export const MemberPeriodDiaryModal: React.FC<MemberPeriodDiaryModalProps> = ({
   if (!row || typeof document === 'undefined') return null;
 
   const { member } = row;
-  const groupMeta = GROUP_META[member.group as GroupId];
+  const groupMeta = getGroupVisualMeta(member.group as GroupId);
 
   return createPortal(
     <div

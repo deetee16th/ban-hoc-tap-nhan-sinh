@@ -1,6 +1,6 @@
 import {
   getGroupDisplayName,
-  GROUPS,
+  getGroupIds,
   GroupId,
   Member,
   PtDailyLogs,
@@ -11,6 +11,7 @@ import {
   PtSportType,
   PtWeek,
   PtWeeklyRecord,
+  sortGroupIds,
 } from '../types';
 import {
   addDaysToIsoDate,
@@ -296,12 +297,22 @@ export function computePtWeekDashboard(
   week: PtWeek | undefined,
   prevWeek: PtWeek | undefined,
   members: Member[],
-  allRecords: PtWeeklyRecord[]
+  allRecords: PtWeeklyRecord[],
+  groupIds?: GroupId[]
 ): PtWeekDashboardSummary {
+  const memberById = new Map<string, Member>(members.map((m) => [m.id, m]));
+  const baseGroups =
+    groupIds && groupIds.length > 0
+      ? sortGroupIds([...groupIds, ...members.map((m) => m.group)])
+      : getGroupIds(
+          undefined,
+          members.map((m) => m.group)
+        );
+
   if (!week) {
     return {
       rows: [],
-      groupSummaries: GROUPS.map((group) => ({
+      groupSummaries: baseGroups.map((group) => ({
         group,
         memberCount: 0,
         achievedCount: 0,
@@ -327,7 +338,6 @@ export function computePtWeekDashboard(
     };
   }
 
-  const memberById = new Map<string, Member>(members.map((m) => [m.id, m]));
   const prevRunByMember = new Map<string, number>();
 
   if (prevWeek) {
@@ -338,10 +348,6 @@ export function computePtWeekDashboard(
       }
     }
   }
-
-  const groupOrder = new Map<GroupId, number>(
-    GROUPS.map((g, idx) => [g, idx])
-  );
 
   const weekRecords = allRecords.filter((r) => r.weekId === week.id);
   const rows: PtTrackerRow[] = [];
@@ -367,6 +373,14 @@ export function computePtWeekDashboard(
     });
   }
 
+  const resolvedGroups = sortGroupIds([
+    ...baseGroups,
+    ...rows.map((r) => r.member.group),
+  ]);
+  const groupOrder = new Map<GroupId, number>(
+    resolvedGroups.map((g, idx) => [g, idx])
+  );
+
   rows.sort((a, b) => {
     const ga = groupOrder.get(a.member.group) ?? 99;
     const gb = groupOrder.get(b.member.group) ?? 99;
@@ -374,7 +388,7 @@ export function computePtWeekDashboard(
     return a.member.stt - b.member.stt;
   });
 
-  const groupSummaries: PtGroupSummary[] = GROUPS.map((group) => {
+  const groupSummaries: PtGroupSummary[] = resolvedGroups.map((group) => {
     const groupRows = rows.filter((r) => r.member.group === group);
     const memberCount = groupRows.length;
     const achievedCount = groupRows.filter(

@@ -151,7 +151,10 @@ export const UnifiedAppShell: React.FC<UnifiedAppShellProps> = ({
   children,
 }) => {
   const isLoggedIn = Boolean(currentAccount);
-  const roleLabel = getRoleStandardLabel(currentAccount);
+  const roleLabel = getRoleStandardLabel(
+    currentAccount,
+    uiSettings.groupNames
+  );
   const cohortName = uiSettings.cohortName?.trim() || 'Nhân Sinh';
 
   const isPtCommittee = canManagePt(authLevel);

@@ -22,7 +22,7 @@ import {
   FINAL_GOAL_OPTIONS,
   FinalGoal,
   getGroupDisplayName,
-  GROUPS,
+  getGroupIds,
   GroupId,
   Member,
   MemberRole,
@@ -46,7 +46,7 @@ import { MemberFunAvatar } from '../common/MemberFunAvatar';
 import { SmartDateInput } from '../common/SmartDateInput';
 import { PtHonorManagerSection } from './PtHonorManagerSection';
 import { PtSettingsView } from './PtSettingsView';
-import { PT_GROUP_LEFT_BORDER, PT_GROUP_PILL } from './PtStyleHelpers';
+import { getPtGroupLeftBorder, getPtGroupPill } from './PtStyleHelpers';
 
 interface PtMembersViewProps {
   authLevel: AuthLevel;
@@ -70,6 +70,7 @@ interface PtMembersViewProps {
     cohortName: string;
     gameshowUrl: string;
   }) => Promise<void>;
+  onSaveUiSettings: (settings: UiSettings) => void;
   onTogglePhysicalPrevHonors: () => void;
   onJumpToAccountAdmin?: () => void;
   onSelectMember: (member: Member) => void;
@@ -95,6 +96,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
   onDeleteWeek,
   onSyncMembers,
   onSavePtSystemSettings,
+  onSaveUiSettings,
   onTogglePhysicalPrevHonors,
   onJumpToAccountAdmin,
   onSelectMember,
@@ -104,6 +106,14 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
   const isAdmin = authLevel === 'admin';
   const groupNames = uiSettings.groupNames;
   const cohortName = uiSettings.cohortName?.trim() || 'Nhân Sinh';
+  const activeGroupIds = useMemo(
+    () =>
+      getGroupIds(
+        groupNames,
+        members.map((m) => m.group)
+      ),
+    [groupNames, members]
+  );
 
   const [searchTerm, setSearchTerm] = useState('');
   const [groupFilter, setGroupFilter] = useState<'ALL' | GroupId>('ALL');
@@ -121,6 +131,12 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
   const [fullNameInput, setFullNameInput] = useState('');
   const [sttInput, setSttInput] = useState(1);
   const [groupInput, setGroupInput] = useState<GroupId>('G1');
+
+  useEffect(() => {
+    if (groupFilter !== 'ALL' && !activeGroupIds.includes(groupFilter)) {
+      setGroupFilter('ALL');
+    }
+  }, [activeGroupIds, groupFilter]);
   const [roleInput, setRoleInput] = useState<MemberRole>('Thành viên');
   const [joinedDateInput, setJoinedDateInput] = useState('');
   const [goalInput, setGoalInput] = useState<FinalGoal>('');
@@ -228,7 +244,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
     setEditingMember(null);
     setFullNameInput('');
     setSttInput(nextStt);
-    setGroupInput('G1');
+    setGroupInput(activeGroupIds[0] ?? 'G1');
     setRoleInput('Thành viên');
     setJoinedDateInput(todayIso);
     setGoalInput('');
@@ -521,8 +537,10 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                   }
                   className="h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm font-bold text-slate-800"
                 >
-                  <option value="ALL">Tất cả 4 nhóm</option>
-                  {GROUPS.map((g) => (
+                  <option value="ALL">
+                    Tất cả {activeGroupIds.length} nhóm
+                  </option>
+                  {activeGroupIds.map((g) => (
                     <option key={g} value={g}>
                       {getGroupDisplayName(g, groupNames)}
                     </option>
@@ -584,7 +602,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                     return (
                       <tr
                         key={member.id}
-                        className={`${PT_GROUP_LEFT_BORDER[member.group]} ${
+                        className={`${getPtGroupLeftBorder(member.group)} ${
                           isActive
                             ? 'bg-surface hover:bg-slate-50/70'
                             : 'bg-slate-50/70 opacity-75'
@@ -619,7 +637,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                         <td className="py-3 px-3">
                           <div className="flex flex-col items-start gap-1">
                             <span
-                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${PT_GROUP_PILL[member.group]}`}
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${getPtGroupPill(member.group)}`}
                             >
                               {getGroupDisplayName(member.group, groupNames)}
                             </span>
@@ -706,7 +724,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                 return (
                   <div
                     key={member.id}
-                    className={`rounded-xl bg-slate-50/50 border border-slate-200 ${PT_GROUP_LEFT_BORDER[member.group]} p-3.5 space-y-2.5 ${
+                    className={`rounded-xl bg-slate-50/50 border border-slate-200 ${getPtGroupLeftBorder(member.group)} p-3.5 space-y-2.5 ${
                       !isActive ? 'opacity-80' : ''
                     }`}
                   >
@@ -732,7 +750,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                           </button>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5">
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${PT_GROUP_PILL[member.group]}`}
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${getPtGroupPill(member.group)}`}
                             >
                               {getGroupDisplayName(member.group, groupNames)}
                             </span>
@@ -962,9 +980,11 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
           {/* 4. Cài Đặt Hệ Thống & Hiển Thị Ban Thể Chất (Admin & Ban Thể Chất) */}
           <PtSettingsView
             uiSettings={uiSettings}
+            members={members}
             isAdmin={isAdmin}
             embedded
             onSavePtSettings={onSavePtSystemSettings}
+            onSaveUiSettings={onSaveUiSettings}
             onTogglePhysicalPrevHonors={onTogglePhysicalPrevHonors}
             onJumpToAccountAdmin={onJumpToAccountAdmin}
             onNotify={onNotify}
@@ -1142,7 +1162,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                       onChange={(e) => setGroupInput(e.target.value as GroupId)}
                       className="w-full h-11 px-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-900"
                     >
-                      {GROUPS.map((g) => (
+                      {activeGroupIds.map((g) => (
                         <option key={g} value={g}>
                           {getGroupDisplayName(g, groupNames)}
                         </option>

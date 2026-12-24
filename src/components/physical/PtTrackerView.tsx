@@ -25,7 +25,7 @@ import {
 import {
   AuthLevel,
   getGroupDisplayName,
-  GROUPS,
+  getGroupIds,
   GroupId,
   Member,
   PT_STATUS_OPTIONS,
@@ -58,10 +58,10 @@ import {
 } from '../common/PrevWeekHonorBanner';
 import { PtDayKmCell } from './PtDayKmCell';
 import {
+  getPtGroupAccentBg,
+  getPtGroupLeftBorder,
+  getPtGroupPill,
   getPtStatusPillClass,
-  PT_GROUP_ACCENT_BG,
-  PT_GROUP_LEFT_BORDER,
-  PT_GROUP_PILL,
 } from './PtStyleHelpers';
 
 interface PtTrackerViewProps {
@@ -402,9 +402,31 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
     return list.sort((a, b) => a.member.stt - b.member.stt);
   }, [prevWeek, ptRecords, members, groupNames]);
 
+  const activeGroupIds = useMemo(
+    () =>
+      getGroupIds(
+        groupNames,
+        members.map((m) => m.group)
+      ),
+    [groupNames, members]
+  );
+
+  useEffect(() => {
+    if (groupFilter !== 'ALL' && !activeGroupIds.includes(groupFilter)) {
+      setGroupFilter('ALL');
+    }
+  }, [activeGroupIds, groupFilter]);
+
   const summary = useMemo(
-    () => computePtWeekDashboard(currentWeek, prevWeek, members, ptRecords),
-    [currentWeek, prevWeek, members, ptRecords]
+    () =>
+      computePtWeekDashboard(
+        currentWeek,
+        prevWeek,
+        members,
+        ptRecords,
+        activeGroupIds
+      ),
+    [currentWeek, prevWeek, members, ptRecords, activeGroupIds]
   );
 
   const dayColumns = useMemo(
@@ -436,8 +458,8 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
   }, [summary.rows, groupFilter, onlyNominated, searchTerm]);
 
   const visibleGroups = useMemo(
-    () => (groupFilter === 'ALL' ? GROUPS : [groupFilter]),
-    [groupFilter]
+    () => (groupFilter === 'ALL' ? activeGroupIds : [groupFilter]),
+    [groupFilter, activeGroupIds]
   );
 
   // Điều hướng bàn phím kiểu Excel (Enter / Mũi tên lên / xuống chuyển dòng cùng ngày)
@@ -1011,8 +1033,16 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
           )}
         </div>
 
-        {/* 2 Class KPIs (1 row grid-cols-2 on Mobile, clean overview on Desktop) */}
-        <div className="grid grid-cols-2 lg:grid-cols-6 gap-2.5">
+        {/* 2 Class KPIs + Dynamic Group Progress Cards */}
+        <div
+          className={`grid grid-cols-2 gap-2.5 ${
+            activeGroupIds.length <= 2
+              ? 'lg:grid-cols-4'
+              : activeGroupIds.length === 3
+                ? 'lg:grid-cols-5'
+                : 'lg:grid-cols-6'
+          }`}
+        >
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
               Tổng KM Toàn Lớp
@@ -1073,7 +1103,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                 </div>
                 <div className="my-1.5 h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
                   <div
-                    className={`h-full rounded-full ${PT_GROUP_ACCENT_BG[gs.group]}`}
+                    className={`h-full rounded-full ${getPtGroupAccentBg(gs.group)}`}
                     style={{ width: `${gs.achievedRate}%` }}
                   />
                 </div>
@@ -1171,13 +1201,13 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
         </div>
       </section>
 
-      {/* Sticky 5-Button Group Filter Bar (Nền đặc, min-w-0 chống tràn viền trên mọi điện thoại) */}
+      {/* Sticky Group Filter Bar (linh hoạt theo số nhóm hiện có) */}
       <div className="sticky top-[6.5rem] lg:top-[7rem] z-20 w-full min-w-0 bg-canvas py-2 border-b border-slate-200">
-        <div className="grid grid-cols-5 gap-1 sm:flex sm:flex-wrap sm:items-center sm:gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible min-w-0">
           <button
             type="button"
             onClick={() => setGroupFilter('ALL')}
-            className={`tap-compact min-w-0 h-9 sm:h-10 px-1 sm:px-4 rounded-xl border text-[11px] sm:text-xs font-bold truncate transition-colors ${
+            className={`tap-compact shrink-0 h-9 sm:h-10 px-3.5 sm:px-4 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors ${
               groupFilter === 'ALL'
                 ? 'bg-[#177B82] border-[#177B82] text-white'
                 : 'bg-surface border-slate-200 text-slate-700 hover:bg-slate-50'
@@ -1186,7 +1216,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
             Tất cả
           </button>
 
-          {GROUPS.map((g) => {
+          {activeGroupIds.map((g) => {
             const active = groupFilter === g;
             const label = getGroupDisplayName(g, groupNames);
             return (
@@ -1194,7 +1224,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                 key={g}
                 type="button"
                 onClick={() => setGroupFilter(g)}
-                className={`tap-compact min-w-0 h-9 sm:h-10 px-1 sm:px-4 rounded-xl border text-[11px] sm:text-xs font-bold truncate transition-colors ${
+                className={`tap-compact shrink-0 h-9 sm:h-10 px-3.5 sm:px-4 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors ${
                   active
                     ? 'bg-[#177B82] border-[#177B82] text-white'
                     : 'bg-surface border-slate-200 text-slate-700 hover:bg-slate-50'
@@ -1323,7 +1353,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                           <td colSpan={14} className="py-1.5 px-3">
                             <div className="flex items-center justify-between">
                               <span
-                                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${PT_GROUP_PILL[gId]}`}
+                                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getPtGroupPill(gId)}`}
                               >
                                 {getGroupDisplayName(gId, groupNames)} (
                                 {groupRows.length} HV)
@@ -1355,7 +1385,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                             <tr
                               key={row.record.id}
                               title={`Cập nhật ${updatedLabel}`}
-                              className={`${PT_GROUP_LEFT_BORDER[gId]} bg-surface hover:bg-slate-50/80`}
+                              className={`${getPtGroupLeftBorder(gId)} bg-surface hover:bg-slate-50/80`}
                             >
                               <td className="py-2 px-1.5 text-center font-bold text-slate-500 tabular-nums">
                                 {row.member.stt}
@@ -1592,7 +1622,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                       return (
                         <div
                           key={row.record.id}
-                          className={`rounded-xl bg-surface border border-slate-200 ${PT_GROUP_LEFT_BORDER[row.member.group]} px-3 py-2.5 flex items-center justify-between gap-2`}
+                          className={`rounded-xl bg-surface border border-slate-200 ${getPtGroupLeftBorder(row.member.group)} px-3 py-2.5 flex items-center justify-between gap-2`}
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
@@ -1654,7 +1684,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                       return (
                         <article
                           key={row.record.id}
-                          className={`w-full min-w-0 rounded-2xl bg-surface border border-slate-200 shadow-soft ${PT_GROUP_LEFT_BORDER[row.member.group]} p-3.5 space-y-3`}
+                          className={`w-full min-w-0 rounded-2xl bg-surface border border-slate-200 shadow-soft ${getPtGroupLeftBorder(row.member.group)} p-3.5 space-y-3`}
                         >
                           {/* Header Card */}
                           <div className="flex items-start justify-between gap-2 min-w-0">
@@ -1673,7 +1703,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                               </div>
                               <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
                                 <span
-                                  className={`px-2 py-0.5 rounded-full font-bold border ${PT_GROUP_PILL[row.member.group]}`}
+                                  className={`px-2 py-0.5 rounded-full font-bold border ${getPtGroupPill(row.member.group)}`}
                                 >
                                   {getGroupDisplayName(
                                     row.member.group,
@@ -1862,7 +1892,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                 {/* Mobile Group Summaries */}
                 <div className="rounded-2xl bg-surface border border-slate-200 p-3.5 space-y-2">
                   <div className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
-                    Tổng kết 4 nhóm
+                    Tổng kết {summary.groupSummaries.length} nhóm
                   </div>
                   <div className="space-y-1.5">
                     {summary.groupSummaries.map((gs) => (

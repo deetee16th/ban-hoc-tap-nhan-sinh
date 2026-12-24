@@ -207,6 +207,21 @@ $$;
 
 REVOKE ALL ON FUNCTION public._sec_normalize_role(text, text) FROM PUBLIC, anon, authenticated;
 
+-- Nới lỏng ràng buộc mã nhóm sang nhóm động (G1, G2, G3, ..., G99...)
+ALTER TABLE public.members DROP CONSTRAINT IF EXISTS members_group_code_check;
+ALTER TABLE public.members
+  ADD CONSTRAINT members_group_code_check CHECK (group_code ~ '^G[1-9][0-9]*$');
+
+ALTER TABLE public.members DROP COLUMN IF EXISTS group_number;
+ALTER TABLE public.members
+  ADD COLUMN group_number INTEGER GENERATED ALWAYS AS (
+    CASE WHEN group_code ~ '^G[0-9]+$' THEN substring(group_code FROM 2)::INTEGER ELSE 1 END
+  ) STORED;
+
+ALTER TABLE public.group_notes DROP CONSTRAINT IF EXISTS group_notes_group_code_check;
+ALTER TABLE public.group_notes
+  ADD CONSTRAINT group_notes_group_code_check CHECK (group_code ~ '^G[1-9][0-9]*$');
+
 CREATE OR REPLACE FUNCTION public._sec_normalize_group_code(p_group_id INTEGER, p_username TEXT)
 RETURNS TEXT
 LANGUAGE plpgsql
@@ -216,10 +231,10 @@ AS $$
 DECLARE
   v_m TEXT[];
 BEGIN
-  IF p_group_id BETWEEN 1 AND 4 THEN
+  IF p_group_id IS NOT NULL AND p_group_id >= 1 THEN
     RETURN 'G' || p_group_id::TEXT;
   END IF;
-  v_m := regexp_match(lower(trim(COALESCE(p_username, ''))), '(?:^|g|nhom|group)\s*([1-4])$');
+  v_m := regexp_match(lower(trim(COALESCE(p_username, ''))), '(?:^|g|nhom|group)\s*([1-9][0-9]*)$');
   IF v_m IS NOT NULL AND array_length(v_m, 1) >= 1 THEN
     RETURN 'G' || v_m[1];
   END IF;
@@ -557,7 +572,7 @@ BEGIN
     WHEN v_role = 'group' THEN COALESCE(NULLIF(p_group_id, 0), 1)
     ELSE NULL
   END;
-  IF v_role = 'group' AND (v_gid < 1 OR v_gid > 4) THEN
+  IF v_role = 'group' AND (v_gid IS NULL OR v_gid < 1) THEN
     v_gid := 1;
   END IF;
 
@@ -688,7 +703,7 @@ BEGIN
   END IF;
 
   v_group := upper(trim(COALESCE(p_member ->> 'group_code', 'G1')));
-  IF v_group NOT IN ('G1', 'G2', 'G3', 'G4') THEN
+  IF v_group !~ '^G[1-9][0-9]*$' THEN
     v_group := 'G1';
   END IF;
 
@@ -964,14 +979,20 @@ SET search_path TO 'public', 'extensions'
 AS $$
 DECLARE
   v_actor RECORD;
+  v_group TEXT;
 BEGIN
   SELECT * INTO v_actor FROM public._sec_require_session(p_token);
   IF v_actor.role NOT IN ('admin', 'banhoctap') THEN
     RAISE EXCEPTION 'Chỉ Quản trị viên hoặc Ban Học Tập mới được sửa ghi chú trình bày nhóm.';
   END IF;
 
+  v_group := upper(trim(COALESCE(p_group_code, '')));
+  IF v_group !~ '^G[1-9][0-9]*$' THEN
+    RAISE EXCEPTION 'Mã nhóm không hợp lệ.';
+  END IF;
+
   INSERT INTO public.group_notes (week_number, group_code, content)
-  VALUES (p_week_number, upper(trim(p_group_code)), COALESCE(p_content, ''))
+  VALUES (p_week_number, v_group, COALESCE(p_content, ''))
   ON CONFLICT (week_number, group_code) DO UPDATE
   SET content = EXCLUDED.content;
 END;
@@ -1289,17 +1310,49 @@ SET search_path TO 'public', 'extensions'
 AS $$
 DECLARE
   v_actor RECORD;
+  v_raw_groups JSONB;
+  v_clean_groups JSONB := '{}'::JSONB;
+  v_k TEXT;
+  v_v TEXT;
 BEGIN
   SELECT * INTO v_actor FROM public._sec_require_session(p_token);
   IF v_actor.role NOT IN ('admin', 'banhoctap', 'banthechat') THEN
     RAISE EXCEPTION 'Bạn không có quyền thay đổi cấu hình hiển thị.';
   END IF;
 
+  v_raw_groups := p_settings -> 'group_names';
+  IF v_raw_groups IS NOT NULL AND jsonb_typeof(v_raw_groups) = 'object' THEN
+    FOR v_k, v_v IN SELECT key, value FROM jsonb_each_text(v_raw_groups) LOOP
+      v_k := upper(trim(v_k));
+      IF v_k ~ '^G[1-9][0-9]*$' THEN
+        v_clean_groups := v_clean_groups || jsonb_build_object(
+          v_k,
+          COALESCE(NULLIF(trim(v_v), ''), 'Nhóm ' || substring(v_k FROM 2))
+        );
+      END IF;
+    END LOOP;
+  END IF;
+
   IF v_actor.role = 'banthechat' THEN
     UPDATE public.app_settings
-    SET show_physical_prev_honors = COALESCE((p_settings ->> 'show_physical_prev_honors')::BOOLEAN, show_physical_prev_honors)
+    SET
+      show_physical_prev_honors = COALESCE((p_settings ->> 'show_physical_prev_honors')::BOOLEAN, show_physical_prev_honors),
+      group_names = CASE
+        WHEN v_clean_groups <> '{}'::JSONB THEN v_clean_groups
+        ELSE group_names
+      END
     WHERE id = 'default';
     RETURN;
+  END IF;
+
+  IF v_clean_groups = '{}'::JSONB THEN
+    SELECT COALESCE(group_names, '{"G1":"Nhóm 1","G2":"Nhóm 2","G3":"Nhóm 3"}'::JSONB)
+    INTO v_clean_groups
+    FROM public.app_settings
+    WHERE id = 'default';
+    IF v_clean_groups IS NULL OR v_clean_groups = '{}'::JSONB THEN
+      v_clean_groups := '{"G1":"Nhóm 1","G2":"Nhóm 2","G3":"Nhóm 3"}'::JSONB;
+    END IF;
   END IF;
 
   INSERT INTO public.app_settings (
@@ -1311,7 +1364,7 @@ BEGIN
     'default',
     COALESCE(NULLIF(trim(p_settings ->> 'app_name'), ''), 'Lớp Nhân Sinh'),
     COALESCE(trim(p_settings ->> 'app_subtitle'), ''),
-    COALESCE(p_settings -> 'group_names', '{"G1":"Nhóm 1","G2":"Nhóm 2","G3":"Nhóm 3","G4":"Nhóm 4"}'::JSONB),
+    v_clean_groups,
     COALESCE((p_settings ->> 'show_group_summary')::BOOLEAN, true),
     COALESCE((p_settings ->> 'show_percentage')::BOOLEAN, false),
     COALESCE((p_settings ->> 'allow_group_officer_view_other_groups')::BOOLEAN, true),
@@ -1413,6 +1466,10 @@ DECLARE
   v_status TEXT;
   v_goal TEXT;
   v_gameshow_url TEXT;
+  v_raw_groups JSONB;
+  v_clean_groups JSONB := '{}'::JSONB;
+  v_k TEXT;
+  v_v TEXT;
   v_cnt_members INTEGER := 0;
   v_cnt_weeks INTEGER := 0;
   v_cnt_logs INTEGER := 0;
@@ -1447,7 +1504,7 @@ BEGIN
   -- 1. Members
   FOR v_item IN SELECT * FROM jsonb_array_elements(COALESCE(p_data -> 'members', '[]'::JSONB)) LOOP
     v_group := upper(trim(COALESCE(v_item ->> 'group_code', 'G1')));
-    IF v_group NOT IN ('G1', 'G2', 'G3', 'G4') THEN v_group := 'G1'; END IF;
+    IF v_group !~ '^G[1-9][0-9]*$' THEN v_group := 'G1'; END IF;
     v_role := trim(COALESCE(v_item ->> 'role', 'Thành viên'));
     IF v_role NOT IN ('Trưởng ban học tập', 'Ban học tập', 'Trưởng nhóm', 'Phó nhóm', 'Thành viên') THEN
       v_role := 'Thành viên';
@@ -1528,11 +1585,13 @@ BEGIN
 
   -- 4. Group Notes
   FOR v_item IN SELECT * FROM jsonb_array_elements(COALESCE(p_data -> 'group_notes', '[]'::JSONB)) LOOP
-    IF EXISTS (SELECT 1 FROM public.weeks WHERE week_number = (v_item ->> 'week_number')::INTEGER) THEN
+    v_group := upper(trim(COALESCE(v_item ->> 'group_code', '')));
+    IF v_group ~ '^G[1-9][0-9]*$'
+       AND EXISTS (SELECT 1 FROM public.weeks WHERE week_number = (v_item ->> 'week_number')::INTEGER) THEN
       INSERT INTO public.group_notes (week_number, group_code, content)
       VALUES (
         (v_item ->> 'week_number')::INTEGER,
-        upper(trim(v_item ->> 'group_code')),
+        v_group,
         COALESCE(v_item ->> 'content', '')
       )
       ON CONFLICT (week_number, group_code) DO UPDATE SET content = EXCLUDED.content;
@@ -1605,6 +1664,22 @@ BEGIN
   -- 8. App Settings & Private Gameshow URL
   v_settings := p_data -> 'app_settings';
   IF v_settings IS NOT NULL AND jsonb_typeof(v_settings) = 'object' THEN
+    v_raw_groups := v_settings -> 'group_names';
+    IF v_raw_groups IS NOT NULL AND jsonb_typeof(v_raw_groups) = 'object' THEN
+      FOR v_k, v_v IN SELECT key, value FROM jsonb_each_text(v_raw_groups) LOOP
+        v_k := upper(trim(v_k));
+        IF v_k ~ '^G[1-9][0-9]*$' THEN
+          v_clean_groups := v_clean_groups || jsonb_build_object(
+            v_k,
+            COALESCE(NULLIF(trim(v_v), ''), 'Nhóm ' || substring(v_k FROM 2))
+          );
+        END IF;
+      END LOOP;
+    END IF;
+    IF v_clean_groups = '{}'::JSONB THEN
+      v_clean_groups := '{"G1":"Nhóm 1","G2":"Nhóm 2","G3":"Nhóm 3"}'::JSONB;
+    END IF;
+
     INSERT INTO public.app_settings (
       id, app_name, app_subtitle, group_names, show_group_summary,
       show_percentage, allow_group_officer_view_other_groups,
@@ -1614,7 +1689,7 @@ BEGIN
       'default',
       COALESCE(NULLIF(trim(v_settings ->> 'app_name'), ''), 'Lớp Nhân Sinh'),
       COALESCE(trim(v_settings ->> 'app_subtitle'), ''),
-      COALESCE(v_settings -> 'group_names', '{"G1":"Nhóm 1","G2":"Nhóm 2","G3":"Nhóm 3","G4":"Nhóm 4"}'::JSONB),
+      v_clean_groups,
       COALESCE((v_settings ->> 'show_group_summary')::BOOLEAN, true),
       COALESCE((v_settings ->> 'show_percentage')::BOOLEAN, false),
       COALESCE((v_settings ->> 'allow_group_officer_view_other_groups')::BOOLEAN, true),

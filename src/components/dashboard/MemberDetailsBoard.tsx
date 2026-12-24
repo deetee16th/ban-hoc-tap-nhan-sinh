@@ -1,8 +1,9 @@
 import React from 'react';
 import {
   getGroupDisplayName,
-  GROUP_META,
-  GROUPS,
+  getGroupGridColsClass,
+  getGroupIds,
+  getGroupVisualMeta,
   GroupId,
   Member,
 } from '../../types';
@@ -25,6 +26,10 @@ export const MemberDetailsBoard: React.FC<MemberDetailsBoardProps> = ({
   weekLabel,
   presentationMode = false,
 }) => {
+  const activeGroupIds = getGroupIds(
+    groupNames,
+    Object.keys(qualifiedByGroup)
+  );
   return (
     <div className="space-y-6">
       {/* 1. Danh sách Đạt chuẩn cả tuần */}
@@ -47,9 +52,9 @@ export const MemberDetailsBoard: React.FC<MemberDetailsBoardProps> = ({
             Chưa có thành viên đạt chuẩn trong {weekLabel}.
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-            {GROUPS.map((groupId) => {
-              const meta = GROUP_META[groupId];
+          <div className={`grid gap-4 ${getGroupGridColsClass(activeGroupIds.length)}`}>
+            {activeGroupIds.map((groupId) => {
+              const meta = getGroupVisualMeta(groupId);
               const groupMembers = qualifiedByGroup[groupId] ?? [];
               const displayName = getGroupDisplayName(groupId, groupNames);
 
@@ -126,7 +131,7 @@ export const MemberDetailsBoard: React.FC<MemberDetailsBoardProps> = ({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {attentionList.map((item) => {
-              const meta = GROUP_META[item.member.group];
+              const meta = getGroupVisualMeta(item.member.group);
               const displayName = getGroupDisplayName(
                 item.member.group,
                 groupNames

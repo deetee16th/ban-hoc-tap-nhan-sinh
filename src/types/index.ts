@@ -1,4 +1,4 @@
-export type GroupId = 'G1' | 'G2' | 'G3' | 'G4';
+export type GroupId = string;
 
 export type MemberRole =
   | 'Trưởng ban học tập'
@@ -56,6 +56,17 @@ export interface UserAccount {
   assignedGroup: GroupId | null;
 }
 
+export function isValidGroupId(raw: unknown): raw is GroupId {
+  return (
+    typeof raw === 'string' && /^G[1-9]\d*$/.test(raw.trim().toUpperCase())
+  );
+}
+
+export function getGroupNumber(groupId: GroupId): number {
+  const match = /^G(\d+)$/i.exec(String(groupId ?? '').trim());
+  return match ? Number(match[1]) : 9999;
+}
+
 export function normalizeGroupId(
   raw: unknown,
   fallbackUsername?: string | null
@@ -70,18 +81,73 @@ export function normalizeGroupId(
 
   for (const val of candidates) {
     const upper = val.toUpperCase();
-    if (upper === 'G1' || upper === '1') return 'G1';
-    if (upper === 'G2' || upper === '2') return 'G2';
-    if (upper === 'G3' || upper === '3') return 'G3';
-    if (upper === 'G4' || upper === '4') return 'G4';
+    if (/^G[1-9]\d*$/.test(upper)) return upper;
+    if (/^[1-9]\d*$/.test(upper)) return `G${Number(upper)}`;
 
-    const match = val.match(/(?:^|g|nhom|nhóm|group)\s*([1-4])$/i);
+    const match = val.match(/(?:^|g|nhom|nhóm|group)\s*([1-9]\d*)$/i);
     if (match) {
-      return `G${match[1]}` as GroupId;
+      return `G${Number(match[1])}`;
     }
   }
 
   return null;
+}
+
+export function sortGroupIds(ids: Iterable<GroupId>): GroupId[] {
+  const unique = new Set<GroupId>();
+  for (const id of ids) {
+    const norm = normalizeGroupId(id);
+    if (norm) unique.add(norm);
+  }
+  return Array.from(unique).sort(
+    (a, b) => getGroupNumber(a) - getGroupNumber(b)
+  );
+}
+
+export function getGroupIds(
+  groupNames?: Record<string, string>,
+  extraGroups?: Iterable<GroupId>
+): GroupId[] {
+  const collected: GroupId[] = [];
+  if (groupNames && typeof groupNames === 'object') {
+    for (const key of Object.keys(groupNames)) {
+      const norm = normalizeGroupId(key);
+      if (norm) collected.push(norm);
+    }
+  }
+  if (extraGroups) {
+    for (const g of extraGroups) {
+      const norm = normalizeGroupId(g);
+      if (norm) collected.push(norm);
+    }
+  }
+  const sorted = sortGroupIds(collected);
+  return sorted.length > 0 ? sorted : [...DEFAULT_GROUPS];
+}
+
+export function getNextGroupId(
+  groupNames?: Record<string, string>,
+  extraGroups?: Iterable<GroupId>
+): GroupId {
+  const existing = getGroupIds(groupNames, extraGroups);
+  const maxNum = existing.reduce((max, id) => {
+    const n = getGroupNumber(id);
+    return n < 9999 ? Math.max(max, n) : max;
+  }, 0);
+  return `G${maxNum + 1}`;
+}
+
+export function getGroupSheetName(groupId: GroupId): string {
+  const num = getGroupNumber(groupId);
+  return num < 9999 ? `Nhom_${num}` : `Nhom_${groupId}`;
+}
+
+export function getGroupGridColsClass(count: number): string {
+  if (count <= 1) return 'grid-cols-1 max-w-md';
+  if (count === 2) return 'grid-cols-1 sm:grid-cols-2';
+  if (count === 3) return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+  if (count === 4) return 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4';
+  return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
 }
 
 export function normalizeNumericGroupId(
@@ -89,18 +155,9 @@ export function normalizeNumericGroupId(
   fallbackUsername?: string | null
 ): number | null {
   const groupCode = normalizeGroupId(raw, fallbackUsername);
-  switch (groupCode) {
-    case 'G1':
-      return 1;
-    case 'G2':
-      return 2;
-    case 'G3':
-      return 3;
-    case 'G4':
-      return 4;
-    default:
-      return null;
-  }
+  if (!groupCode) return null;
+  const num = getGroupNumber(groupCode);
+  return num >= 1 && num < 9999 ? num : null;
 }
 
 export function normalizeAccountRole(
@@ -151,7 +208,6 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
     G1: 'Nhóm 1',
     G2: 'Nhóm 2',
     G3: 'Nhóm 3',
-    G4: 'Nhóm 4',
   },
   showGroupSummary: true,
   showPercentage: false,
@@ -214,7 +270,8 @@ export type GroupPresentationNoteMap = Record<string, string>; // key: `${weekNu
 
 export type TabId = 'dashboard' | 'summary' | 'checkin' | 'insights' | 'admin';
 
-export const GROUPS: GroupId[] = ['G1', 'G2', 'G3', 'G4'];
+export const DEFAULT_GROUPS: GroupId[] = ['G1', 'G2', 'G3'];
+export const GROUPS: GroupId[] = DEFAULT_GROUPS;
 
 export interface GroupVisualMeta {
   id: GroupId;
@@ -224,50 +281,95 @@ export interface GroupVisualMeta {
   badgeText: string;
   badgeBorder: string;
   accentBar: string;
+  borderLeft: string;
+  borderTop: string;
   softPanel: string;
 }
 
-export const GROUP_META: Record<GroupId, GroupVisualMeta> = {
-  G1: {
-    id: 'G1',
-    name: 'Nhóm 1',
-    shortName: 'G1',
+const GROUP_VISUAL_PALETTE: Array<Omit<GroupVisualMeta, 'id' | 'name' | 'shortName'>> = [
+  {
     badgeBg: 'bg-emerald-50',
     badgeText: 'text-emerald-800',
     badgeBorder: 'border-emerald-200',
     accentBar: 'bg-emerald-500',
+    borderLeft: 'border-l-emerald-500',
+    borderTop: 'border-t-[3px] border-t-emerald-500',
     softPanel: 'bg-emerald-50/60 border-emerald-200/80',
   },
-  G2: {
-    id: 'G2',
-    name: 'Nhóm 2',
-    shortName: 'G2',
+  {
     badgeBg: 'bg-sky-50',
     badgeText: 'text-sky-800',
     badgeBorder: 'border-sky-200',
     accentBar: 'bg-sky-500',
+    borderLeft: 'border-l-sky-500',
+    borderTop: 'border-t-[3px] border-t-sky-500',
     softPanel: 'bg-sky-50/60 border-sky-200/80',
   },
-  G3: {
-    id: 'G3',
-    name: 'Nhóm 3',
-    shortName: 'G3',
+  {
     badgeBg: 'bg-amber-50',
     badgeText: 'text-amber-800',
     badgeBorder: 'border-amber-200',
     accentBar: 'bg-amber-500',
+    borderLeft: 'border-l-amber-500',
+    borderTop: 'border-t-[3px] border-t-amber-500',
     softPanel: 'bg-amber-50/60 border-amber-200/80',
   },
-  G4: {
-    id: 'G4',
-    name: 'Nhóm 4',
-    shortName: 'G4',
+  {
     badgeBg: 'bg-indigo-50',
     badgeText: 'text-indigo-800',
     badgeBorder: 'border-indigo-200',
     accentBar: 'bg-indigo-500',
+    borderLeft: 'border-l-indigo-500',
+    borderTop: 'border-t-[3px] border-t-indigo-500',
     softPanel: 'bg-indigo-50/60 border-indigo-200/80',
   },
+  {
+    badgeBg: 'bg-teal-50',
+    badgeText: 'text-teal-800',
+    badgeBorder: 'border-teal-200',
+    accentBar: 'bg-teal-500',
+    borderLeft: 'border-l-teal-500',
+    borderTop: 'border-t-[3px] border-t-teal-500',
+    softPanel: 'bg-teal-50/60 border-teal-200/80',
+  },
+  {
+    badgeBg: 'bg-rose-50',
+    badgeText: 'text-rose-800',
+    badgeBorder: 'border-rose-200',
+    accentBar: 'bg-rose-500',
+    borderLeft: 'border-l-rose-500',
+    borderTop: 'border-t-[3px] border-t-rose-500',
+    softPanel: 'bg-rose-50/60 border-rose-200/80',
+  },
+  {
+    badgeBg: 'bg-orange-50',
+    badgeText: 'text-orange-800',
+    badgeBorder: 'border-orange-200',
+    accentBar: 'bg-orange-500',
+    borderLeft: 'border-l-orange-500',
+    borderTop: 'border-t-[3px] border-t-orange-500',
+    softPanel: 'bg-orange-50/60 border-orange-200/80',
+  },
+];
+
+export function getGroupVisualMeta(groupId: GroupId): GroupVisualMeta {
+  const num = getGroupNumber(groupId);
+  const idx =
+    num >= 1 && num < 9999 ? (num - 1) % GROUP_VISUAL_PALETTE.length : 0;
+  const palette = GROUP_VISUAL_PALETTE[idx];
+  return {
+    id: groupId,
+    name: num < 9999 ? `Nhóm ${num}` : groupId,
+    shortName: groupId,
+    ...palette,
+  };
+}
+
+export const GROUP_META: Record<GroupId, GroupVisualMeta> = {
+  G1: getGroupVisualMeta('G1'),
+  G2: getGroupVisualMeta('G2'),
+  G3: getGroupVisualMeta('G3'),
+  G4: getGroupVisualMeta('G4'),
 };
 
 export function getGroupDisplayName(
@@ -275,7 +377,9 @@ export function getGroupDisplayName(
   groupNames?: Record<GroupId, string>
 ): string {
   const custom = groupNames?.[groupId]?.trim();
-  return custom && custom.length > 0 ? custom : GROUP_META[groupId].name;
+  if (custom && custom.length > 0) return custom;
+  const num = getGroupNumber(groupId);
+  return num < 9999 ? `Nhóm ${num}` : groupId;
 }
 
 export function getGroupPresentationNoteKey(

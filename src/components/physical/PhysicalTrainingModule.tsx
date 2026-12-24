@@ -55,6 +55,7 @@ interface PhysicalTrainingModuleProps {
     cohortName: string;
     gameshowUrl: string;
   }) => Promise<void>;
+  onSaveUiSettings: (settings: UiSettings) => void;
   onTogglePhysicalPrevHonors: () => void;
   onJumpToAccountAdmin?: () => void;
   onNotify: (text: string, tone?: 'success' | 'info') => void;
@@ -85,6 +86,7 @@ export const PhysicalTrainingModule: React.FC<PhysicalTrainingModuleProps> = ({
   onSavePtRecord,
   onDeletePtRecord,
   onSavePtSystemSettings,
+  onSaveUiSettings,
   onTogglePhysicalPrevHonors,
   onJumpToAccountAdmin,
   onNotify,
@@ -206,6 +208,7 @@ export const PhysicalTrainingModule: React.FC<PhysicalTrainingModuleProps> = ({
             }
           }}
           onSavePtSystemSettings={onSavePtSystemSettings}
+          onSaveUiSettings={onSaveUiSettings}
           onTogglePhysicalPrevHonors={onTogglePhysicalPrevHonors}
           onJumpToAccountAdmin={onJumpToAccountAdmin}
           onSelectMember={setJourneyMember}

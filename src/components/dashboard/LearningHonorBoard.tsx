@@ -8,7 +8,7 @@ import {
 import {
   AuthLevel,
   getGroupDisplayName,
-  GROUP_META,
+  getGroupVisualMeta,
   GroupId,
   LearningHonorRecord,
   Member,
@@ -199,7 +199,7 @@ export const LearningHonorBoard: React.FC<LearningHonorBoardProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           {approvedList.map(({ honor, member }) => {
-            const meta = GROUP_META[member.group];
+            const meta = getGroupVisualMeta(member.group);
             return (
               <div
                 key={honor.id}

@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import {
   getGroupDisplayName,
-  GROUPS,
+  getGroupIds,
   GroupId,
   Member,
   PtWeek,
@@ -29,9 +29,9 @@ import { copyTextToClipboard } from '../../utils/zaloReport';
 import { PhoenixLogo } from '../common/PhoenixLogo';
 import { DisplayControls } from '../layout/DisplayControls';
 import {
+  getPtGroupLeftBorder,
+  getPtGroupPill,
   getPtStatusPillClass,
-  PT_GROUP_LEFT_BORDER,
-  PT_GROUP_PILL,
 } from './PtStyleHelpers';
 
 interface PtPresentationModeProps {
@@ -71,9 +71,25 @@ export const PtPresentationMode: React.FC<PtPresentationModeProps> = ({
       : orderedWeeks[orderedWeeks.length - 1]) ?? undefined;
   const prevWeek = weekIndex > 0 ? orderedWeeks[weekIndex - 1] : undefined;
 
+  const activeGroupIds = useMemo(
+    () =>
+      getGroupIds(
+        groupNames,
+        members.map((m) => m.group)
+      ),
+    [groupNames, members]
+  );
+
   const summary = useMemo(
-    () => computePtWeekDashboard(currentWeek, prevWeek, members, ptRecords),
-    [currentWeek, prevWeek, members, ptRecords]
+    () =>
+      computePtWeekDashboard(
+        currentWeek,
+        prevWeek,
+        members,
+        ptRecords,
+        activeGroupIds
+      ),
+    [currentWeek, prevWeek, members, ptRecords, activeGroupIds]
   );
 
   const dayColumns = useMemo(
@@ -240,7 +256,7 @@ export const PtPresentationMode: React.FC<PtPresentationModeProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${PT_GROUP_PILL[g.group]}`}
+                      className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${getPtGroupPill(g.group)}`}
                     >
                       {getGroupDisplayName(g.group, groupNames)}
                     </span>
@@ -378,7 +394,7 @@ export const PtPresentationMode: React.FC<PtPresentationModeProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {GROUPS.map((groupId) => {
+              {activeGroupIds.map((groupId) => {
                 const groupRows = summary.rows.filter(
                   (r) => r.member.group === groupId
                 );
@@ -392,7 +408,7 @@ export const PtPresentationMode: React.FC<PtPresentationModeProps> = ({
                     {groupRows.map((row) => (
                       <tr
                         key={row.record.id}
-                        className={`${PT_GROUP_LEFT_BORDER[groupId]} bg-surface hover:bg-slate-50`}
+                        className={`${getPtGroupLeftBorder(groupId)} bg-surface hover:bg-slate-50`}
                       >
                         <td className="py-2 px-1.5 text-center font-bold text-slate-500 tabular-nums">
                           {row.member.stt}

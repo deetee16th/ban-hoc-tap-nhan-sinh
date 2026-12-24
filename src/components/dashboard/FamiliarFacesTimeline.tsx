@@ -3,7 +3,7 @@ import { Camera, Sparkles, Upload, X } from 'lucide-react';
 import {
   DailyLog,
   getGroupDisplayName,
-  GROUPS,
+  getGroupIds,
   GroupId,
   Member,
   WeekConfig,
@@ -151,6 +151,15 @@ export const FamiliarFacesTimeline: React.FC<FamiliarFacesTimelineProps> = ({
   const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const effectiveGroup: 'ALL' | GroupId = fixedGroupFilter ?? groupFilter;
+
+  const activeGroupIds = useMemo(
+    () =>
+      getGroupIds(
+        groupNames,
+        members.map((m) => m.group)
+      ),
+    [groupNames, members]
+  );
 
   const studyDates = useMemo(() => {
     if (!week) return [];
@@ -401,7 +410,7 @@ export const FamiliarFacesTimeline: React.FC<FamiliarFacesTimelineProps> = ({
             >
               Cả lớp
             </button>
-            {GROUPS.map((g) => (
+            {activeGroupIds.map((g) => (
               <button
                 key={g}
                 type="button"

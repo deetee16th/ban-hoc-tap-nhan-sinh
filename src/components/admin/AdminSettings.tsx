@@ -21,8 +21,9 @@ import {
   ClassBackupSnapshot,
   DailyLog,
   getGroupDisplayName,
-  GROUP_META,
-  GROUPS,
+  getGroupIds,
+  getGroupSheetName,
+  getGroupVisualMeta,
   GroupId,
   LearningHonorRecord,
   Member,
@@ -161,6 +162,27 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
   const [newAccGroup, setNewAccGroup] = useState<GroupId>('G1');
   const [creatingAccount, setCreatingAccount] = useState(false);
 
+  const activeGroupIds = useMemo(
+    () =>
+      getGroupIds(
+        uiSettings.groupNames,
+        members.map((m) => m.group)
+      ),
+    [uiSettings.groupNames, members]
+  );
+
+  useEffect(() => {
+    if (activeGroupIds.length > 0 && !activeGroupIds.includes(newAccGroup)) {
+      setNewAccGroup(activeGroupIds[0]);
+    }
+  }, [activeGroupIds, newAccGroup]);
+
+  useEffect(() => {
+    if (groupFilter !== 'ALL' && !activeGroupIds.includes(groupFilter)) {
+      setGroupFilter('ALL');
+    }
+  }, [activeGroupIds, groupFilter]);
+
   const generateStrongPasscode = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const bytes = new Uint8Array(6);
@@ -238,7 +260,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
       learningHonors
     );
     onNotify(
-      `Đã xuất file Excel (.xlsx) 5 sheet cho ${currentWeek.label} (${rowCount} học viên)!`
+      `Đã xuất file Excel (.xlsx) ${activeGroupIds.length + 1} sheet cho ${currentWeek.label} (${rowCount} học viên)!`
     );
   };
 
@@ -404,8 +426,8 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
               }
               className="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-800"
             >
-              <option value="ALL">Tất cả 4 nhóm</option>
-              {GROUPS.map((g) => (
+              <option value="ALL">Tất cả {activeGroupIds.length} nhóm</option>
+              {activeGroupIds.map((g) => (
                 <option key={g} value={g}>
                   {getGroupDisplayName(g, uiSettings.groupNames)}
                 </option>
@@ -442,7 +464,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
             </thead>
             <tbody className="divide-y divide-slate-200/70 text-sm">
               {filteredMembers.map((member) => {
-                const meta = GROUP_META[member.group];
+                const meta = getGroupVisualMeta(member.group);
                 const isInactive = member.status === 'inactive';
                 return (
                   <tr
@@ -530,7 +552,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
         {/* Mobile Card List (tối ưu 375px, không tràn ngang) */}
         <div className="md:hidden space-y-3">
           {filteredMembers.map((member) => {
-            const meta = GROUP_META[member.group];
+            const meta = getGroupVisualMeta(member.group);
             const isInactive = member.status === 'inactive';
             return (
               <div
@@ -615,14 +637,14 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
           onNotify={onNotify}
         />
 
-        {/* Excel (.xlsx) 5 Sheet + Copy Google Sheets + Reset */}
+        {/* Excel (.xlsx) Dynamic Sheets + Copy Google Sheets */}
         <section className="xl:col-span-5 bg-surface rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5">
           <div>
             <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
               Xuất báo cáo &amp; Dữ liệu
             </h2>
             <p className="text-sm text-slate-500 mt-0.5">
-              Xuất Excel 5 sheet hoặc dán trực tiếp sang Google Sheets
+              Xuất Excel {activeGroupIds.length + 1} sheet hoặc dán trực tiếp sang Google Sheets
             </p>
           </div>
 
@@ -630,9 +652,14 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 leading-relaxed tabular-nums">
               Tuần đang chọn xuất:{' '}
               <strong className="text-slate-900">{currentWeek.label}</strong> (
-              {currentWeek.studyDates.length} buổi học). File Excel gồm 5 sheet:{' '}
-              <code>Tong_hop_tuan</code>, <code>Nhom_1</code>,{' '}
-              <code>Nhom_2</code>, <code>Nhom_3</code>, <code>Nhom_4</code>.
+              {currentWeek.studyDates.length} buổi học). File Excel gồm{' '}
+              {activeGroupIds.length + 1} sheet: <code>Tong_hop_tuan</code>
+              {activeGroupIds.map((gId) => (
+                <React.Fragment key={gId}>
+                  , <code>{getGroupSheetName(gId)}</code>
+                </React.Fragment>
+              ))}
+              .
             </div>
           ) : (
             <div className="rounded-xl bg-slate-50 border border-dashed border-slate-200 p-3.5 text-xs text-slate-500">
@@ -766,7 +793,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
                     onChange={(e) => setNewAccGroup(e.target.value as GroupId)}
                     className="h-10 px-3 rounded-xl bg-surface border border-slate-200 text-xs sm:text-sm font-bold text-slate-900"
                   >
-                    {GROUPS.map((g) => (
+                    {activeGroupIds.map((g) => (
                       <option key={g} value={g}>
                         {getGroupDisplayName(g, uiSettings.groupNames)}
                       </option>
@@ -988,9 +1015,11 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
         />
       )}
 
-          {/* Cấu hình Giao diện & Hiển thị */}
+          {/* Cấu hình Giao diện, Nhóm & Hiển thị */}
           <UiSettingsSection
             uiSettings={uiSettings}
+            members={members}
+            accounts={accounts}
             onSaveUiSettings={onSaveUiSettings}
             onNotify={onNotify}
           />

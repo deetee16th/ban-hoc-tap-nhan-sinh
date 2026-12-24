@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { RotateCcw, Upload, UserCheck, UserMinus, X } from 'lucide-react';
 import {
   getGroupDisplayName,
-  GROUPS,
+  getGroupIds,
   GroupId,
   Member,
   MemberRole,
@@ -56,6 +56,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const lastInitKeyRef = useRef('');
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const activeGroupIds = getGroupIds(groupNames);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -97,7 +98,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       const todayIso = getTodayIsoLocal();
       setFullName('');
       setStt(nextStt);
-      setGroup('G1');
+      setGroup(activeGroupIds[0] ?? 'G1');
       setRole('Thành viên');
       setStatus('active');
       setJoinedDate(todayIso);
@@ -348,7 +349,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                 onChange={(e) => setGroup(e.target.value as GroupId)}
                 className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-base text-slate-900 font-bold"
               >
-                {GROUPS.map((g) => (
+                {activeGroupIds.map((g) => (
                   <option key={g} value={g}>
                     {getGroupDisplayName(g, groupNames)} ({g})
                   </option>

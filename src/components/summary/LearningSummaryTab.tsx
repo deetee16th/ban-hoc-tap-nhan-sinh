@@ -25,8 +25,10 @@ import {
   AuthLevel,
   DailyLog,
   getGroupDisplayName,
-  GROUP_META,
-  GROUPS,
+  getGroupGridColsClass,
+  getGroupIds,
+  getGroupNumber,
+  getGroupVisualMeta,
   GroupId,
   LearningHonorRecord,
   Member,
@@ -73,13 +75,6 @@ type ResultFilterMode =
   | 'highlighted';
 
 type SortOption = 'stt' | 'group' | 'discipline_desc' | 'issues_desc';
-
-const GROUP_BORDER_LEFT: Record<GroupId, string> = {
-  G1: 'border-l-emerald-500',
-  G2: 'border-l-sky-500',
-  G3: 'border-l-amber-500',
-  G4: 'border-l-indigo-500',
-};
 
 function computeCustomSubsetAggregate(
   rows: MemberPeriodSummaryRow[]
@@ -182,8 +177,8 @@ interface SummaryDesktopRowProps {
 const SummaryDesktopRow: React.FC<SummaryDesktopRowProps> = React.memo(
   ({ row, groupLabel, showPercentage, onInspect }) => {
     const { member } = row;
-    const gMeta = GROUP_META[member.group];
-    const borderLeft = GROUP_BORDER_LEFT[member.group];
+    const gMeta = getGroupVisualMeta(member.group);
+    const borderLeft = gMeta.borderLeft;
     const isExcluded = row.lifecycle === 'inactive_out';
 
     return (
@@ -492,6 +487,25 @@ export const LearningSummaryTab: React.FC<LearningSummaryTabProps> = ({
     null
   );
 
+  const activeGroupIds = useMemo(
+    () =>
+      getGroupIds(
+        uiSettings.groupNames,
+        members.map((m) => m.group)
+      ),
+    [uiSettings.groupNames, members]
+  );
+
+  useEffect(() => {
+    if (
+      !lockedMemberListGroup &&
+      groupFilter !== 'ALL' &&
+      !activeGroupIds.includes(groupFilter)
+    ) {
+      setGroupFilter('ALL');
+    }
+  }, [activeGroupIds, groupFilter, lockedMemberListGroup]);
+
   const report = useMemo(
     () =>
       computeLearningPeriodSummary({
@@ -502,6 +516,7 @@ export const LearningSummaryTab: React.FC<LearningSummaryTabProps> = ({
         members,
         logs,
         learningHonors,
+        groupIds: activeGroupIds,
       }),
     [
       periodMode,
@@ -511,13 +526,14 @@ export const LearningSummaryTab: React.FC<LearningSummaryTabProps> = ({
       members,
       logs,
       learningHonors,
+      activeGroupIds,
     ]
   );
 
   // KPI trên đỉnh phản ánh phạm vi đang xem (Cả lớp hoặc 1 Nhóm cụ thể)
   const activeKpiAggregate: PeriodAggregateMetrics = useMemo(() => {
     if (groupFilter !== 'ALL') {
-      return report.groupAggregates[groupFilter];
+      return report.groupAggregates[groupFilter] ?? report.classAggregate;
     }
     return report.classAggregate;
   }, [groupFilter, report]);
@@ -580,9 +596,9 @@ export const LearningSummaryTab: React.FC<LearningSummaryTabProps> = ({
       sorted.sort((a, b) => a.member.stt - b.member.stt);
     } else if (sortBy === 'group') {
       sorted.sort((a, b) => {
-        if (a.member.group !== b.member.group) {
-          return a.member.group.localeCompare(b.member.group);
-        }
+        const gDiff =
+          getGroupNumber(a.member.group) - getGroupNumber(b.member.group);
+        if (gDiff !== 0) return gDiff;
         return a.member.stt - b.member.stt;
       });
     } else if (sortBy === 'discipline_desc') {
@@ -981,7 +997,7 @@ export const LearningSummaryTab: React.FC<LearningSummaryTabProps> = ({
       </section>
 
       {/* ===================================================================
-          3. TỔNG KẾT SO SÁNH 4 NHÓM TRONG KỲ (G1 -> G4, KHÔNG XẾP HẠNG)
+          3. TỔNG KẾT SO SÁNH CÁC NHÓM TRONG KỲ (KHÔNG XẾP HẠNG)
          =================================================================== */}
       {uiSettings.showGroupSummary && canSeeFourGroupOverview && (
         <section className="rounded-2xl bg-surface border border-slate-200 p-4 sm:p-5 space-y-3">
@@ -989,7 +1005,7 @@ export const LearningSummaryTab: React.FC<LearningSummaryTabProps> = ({
             <div className="flex items-center gap-2">
               <Users className="w-4 h-4 text-emerald-700" strokeWidth={1.75} />
               <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
-                Tổng kết 4 nhóm trong kỳ
+                Tổng kết {activeGroupIds.length} nhóm trong kỳ
               </h2>
             </div>
             {isFullClassRole && (
@@ -999,10 +1015,11 @@ export const LearningSummaryTab: React.FC<LearningSummaryTabProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {GROUPS.map((gId) => {
+          <div className={`grid gap-3 ${getGroupGridColsClass(activeGroupIds.length)}`}>
+            {activeGroupIds.map((gId) => {
               const gAgg = report.groupAggregates[gId];
-              const gMeta = GROUP_META[gId];
+              if (!gAgg) return null;
+              const gMeta = getGroupVisualMeta(gId);
               const gName = getGroupDisplayName(gId, uiSettings.groupNames);
               const isSelected = groupFilter === gId;
               const clickable = isFullClassRole;
@@ -1193,12 +1210,13 @@ export const LearningSummaryTab: React.FC<LearningSummaryTabProps> = ({
                   >
                     Cả lớp ({report.classAggregate.memberCount})
                   </button>
-                  {GROUPS.map((gId) => {
+                  {activeGroupIds.map((gId) => {
                     const gName = getGroupDisplayName(
                       gId,
                       uiSettings.groupNames
                     );
-                    const gCount = report.groupAggregates[gId].memberCount;
+                    const gCount =
+                      report.groupAggregates[gId]?.memberCount ?? 0;
                     const active = groupFilter === gId;
                     return (
                       <button
@@ -1260,7 +1278,7 @@ export const LearningSummaryTab: React.FC<LearningSummaryTabProps> = ({
                   className="h-9 pl-8 pr-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 >
                   <option value="stt">Thứ tự STT</option>
-                  <option value="group">Theo Nhóm (G1 → G4)</option>
+                  <option value="group">Theo Nhóm</option>
                   <option value="discipline_desc">Kỷ luật (Cao → Thấp)</option>
                   <option value="issues_desc">Lượt lưu ý (Nhiều → Ít)</option>
                 </select>
@@ -1425,12 +1443,12 @@ export const LearningSummaryTab: React.FC<LearningSummaryTabProps> = ({
             <div className="lg:hidden divide-y divide-slate-200">
               {filteredRows.map((row) => {
                 const { member } = row;
-                const gMeta = GROUP_META[member.group];
+                const gMeta = getGroupVisualMeta(member.group);
                 const gLabel = getGroupDisplayName(
                   member.group,
                   uiSettings.groupNames
                 );
-                const borderLeft = GROUP_BORDER_LEFT[member.group];
+                const borderLeft = gMeta.borderLeft;
 
                 return (
                   <button

@@ -1,6 +1,11 @@
 import React from 'react';
 import { ChevronRight } from 'lucide-react';
-import { getGroupDisplayName, GROUP_META, GroupId } from '../../types';
+import {
+  getGroupDisplayName,
+  getGroupGridColsClass,
+  getGroupVisualMeta,
+  GroupId,
+} from '../../types';
 import { GroupSummaryItem } from '../../utils/analytics';
 
 interface GroupSummaryGridProps {
@@ -12,13 +17,6 @@ interface GroupSummaryGridProps {
   canClickGroup: (group: GroupId) => boolean;
   onSelectGroup: (group: GroupId) => void;
 }
-
-const GROUP_TOP_ACCENT: Record<GroupId, string> = {
-  G1: 'border-t-[3px] border-t-emerald-500',
-  G2: 'border-t-[3px] border-t-teal-500',
-  G3: 'border-t-[3px] border-t-sky-500',
-  G4: 'border-t-[3px] border-t-amber-500',
-};
 
 export const GroupSummaryGrid: React.FC<GroupSummaryGridProps> = ({
   summaries,
@@ -39,7 +37,7 @@ export const GroupSummaryGrid: React.FC<GroupSummaryGridProps> = ({
         >
           {restrictedSingleGroup
             ? 'Tổng kết nhóm phụ trách'
-            : 'Tổng kết 4 nhóm'}
+            : `Tổng kết ${summaries.length} nhóm`}
         </h2>
         <p className="text-sm text-slate-500 mt-0.5">
           Số thành viên hoàn thành đầy đủ từng tiêu chí trong tuần
@@ -47,14 +45,10 @@ export const GroupSummaryGrid: React.FC<GroupSummaryGridProps> = ({
       </div>
 
       <div
-        className={`grid gap-4 ${
-          summaries.length === 1
-            ? 'grid-cols-1 max-w-md'
-            : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4'
-        }`}
+        className={`grid gap-4 ${getGroupGridColsClass(summaries.length)}`}
       >
         {summaries.map((item) => {
-          const meta = GROUP_META[item.group];
+          const meta = getGroupVisualMeta(item.group);
           const displayName = getGroupDisplayName(item.group, groupNames);
           const clickable = canClickGroup(item.group);
 
@@ -63,7 +57,7 @@ export const GroupSummaryGrid: React.FC<GroupSummaryGridProps> = ({
               key={item.group}
               type="button"
               onClick={() => onSelectGroup(item.group)}
-              className={`text-left rounded-xl border ${GROUP_TOP_ACCENT[item.group]} p-4 space-y-3.5 transition-colors flex flex-col justify-between ${
+              className={`text-left rounded-xl border ${meta.borderTop} p-4 space-y-3.5 transition-colors flex flex-col justify-between ${
                 clickable
                   ? 'border-slate-200 bg-slate-50/70 hover:bg-surface hover:border-emerald-500 cursor-pointer'
                   : 'border-slate-200 bg-slate-50/50 cursor-default'

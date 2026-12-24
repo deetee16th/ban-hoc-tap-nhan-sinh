@@ -10,7 +10,7 @@ import {
 } from '../../types';
 import { formatShortDateVN } from '../../utils/analytics';
 import { computeMemberPtJourney, formatKm } from '../../utils/ptAnalytics';
-import { getPtStatusPillClass, PT_GROUP_PILL } from './PtStyleHelpers';
+import { getPtGroupPill, getPtStatusPillClass } from './PtStyleHelpers';
 
 interface MemberJourneyModalProps {
   member: Member | null;
@@ -84,7 +84,7 @@ export const MemberJourneyModal: React.FC<MemberJourneyModalProps> = ({
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span
-                className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-bold border ${PT_GROUP_PILL[member.group]}`}
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-bold border ${getPtGroupPill(member.group)}`}
               >
                 {getGroupDisplayName(member.group, groupNames)}
               </span>

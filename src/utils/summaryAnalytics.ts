@@ -1,8 +1,10 @@
 import {
   DailyLog,
+  getGroupIds,
   GroupId,
   LearningHonorRecord,
   Member,
+  sortGroupIds,
   WeekConfig,
 } from '../types';
 import {
@@ -668,6 +670,7 @@ export function computeLearningPeriodSummary(params: {
   members: Member[];
   logs: DailyLog[];
   learningHonors: LearningHonorRecord[];
+  groupIds?: GroupId[];
 }): LearningPeriodSummaryReport {
   const {
     mode,
@@ -677,6 +680,7 @@ export function computeLearningPeriodSummary(params: {
     members,
     logs,
     learningHonors,
+    groupIds,
   } = params;
 
   const sortedMembers = [...members].sort((a, b) => a.stt - b.stt);
@@ -817,24 +821,21 @@ export function computeLearningPeriodSummary(params: {
     }
   }
 
-  const groupAggregates: Record<GroupId, PeriodAggregateMetrics> = {
-    G1: computeAggregateForRows(
-      'G1',
-      rows.filter((r) => r.member.group === 'G1')
-    ),
-    G2: computeAggregateForRows(
-      'G2',
-      rows.filter((r) => r.member.group === 'G2')
-    ),
-    G3: computeAggregateForRows(
-      'G3',
-      rows.filter((r) => r.member.group === 'G3')
-    ),
-    G4: computeAggregateForRows(
-      'G4',
-      rows.filter((r) => r.member.group === 'G4')
-    ),
-  };
+  const resolvedGroups =
+    groupIds && groupIds.length > 0
+      ? sortGroupIds([...groupIds, ...rows.map((r) => r.member.group)])
+      : getGroupIds(
+          undefined,
+          rows.map((r) => r.member.group)
+        );
+
+  const groupAggregates: Record<GroupId, PeriodAggregateMetrics> = {};
+  for (const gId of resolvedGroups) {
+    groupAggregates[gId] = computeAggregateForRows(
+      gId,
+      rows.filter((r) => r.member.group === gId)
+    );
+  }
 
   const classAggregate = computeAggregateForRows('ALL', rows);
 

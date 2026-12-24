@@ -1,6 +1,6 @@
 import React from 'react';
 import { Award, Crown, Eye, EyeOff, Sparkles } from 'lucide-react';
-import { GROUP_META, Member } from '../../types';
+import { getGroupVisualMeta, Member } from '../../types';
 import { MemberFunAvatar } from './MemberFunAvatar';
 
 export interface PrevWeekHonorEntry {
@@ -157,7 +157,7 @@ export const PrevWeekHonorBanner: React.FC<PrevWeekHonorBannerProps> = ({
       {/* Honoree Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
         {entries.map(({ member, groupLabel, subtitle }) => {
-          const meta = GROUP_META[member.group];
+          const meta = getGroupVisualMeta(member.group);
           const clickable = Boolean(onClickMember);
           const cardContent = (
             <div className="flex items-start gap-2.5 w-full min-w-0">

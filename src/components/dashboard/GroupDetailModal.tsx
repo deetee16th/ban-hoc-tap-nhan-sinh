@@ -4,7 +4,7 @@ import { Check, X } from 'lucide-react';
 import {
   DailyLog,
   getGroupDisplayName,
-  GROUP_META,
+  getGroupVisualMeta,
   GroupId,
   Member,
   WeekConfig,
@@ -104,7 +104,7 @@ export const GroupDetailModal: React.FC<GroupDetailModalProps> = ({
 
   if (!isOpen || !group || !week) return null;
 
-  const meta = GROUP_META[group];
+  const meta = getGroupVisualMeta(group);
   const groupTitle = getGroupDisplayName(group, groupNames);
 
   const handleSaveNote = () => {
