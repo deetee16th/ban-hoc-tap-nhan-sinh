@@ -662,39 +662,69 @@ SET search_path TO 'public', 'extensions'
 AS $$
 DECLARE
   v_actor RECORD;
+  v_id TEXT;
+  v_full_name TEXT;
   v_group TEXT;
+  v_role TEXT;
   v_status TEXT;
   v_final_goal TEXT;
+  v_is_active BOOLEAN;
+  v_prev_active BOOLEAN;
+  v_existed BOOLEAN := false;
+  v_latest_pt_week_id UUID;
 BEGIN
   SELECT * INTO v_actor FROM public._sec_require_session(p_token);
   IF v_actor.role NOT IN ('admin', 'banhoctap', 'banthechat') THEN
     RAISE EXCEPTION 'Bạn không có quyền thêm hoặc sửa thành viên.';
   END IF;
 
-  v_group := COALESCE(NULLIF(upper(trim(p_member ->> 'group_code')), ''), 'G1');
+  v_id := COALESCE(
+    NULLIF(trim(p_member ->> 'id'), ''),
+    'm-' || (extract(epoch from clock_timestamp()) * 1000)::bigint::text
+  );
+  v_full_name := trim(COALESCE(p_member ->> 'full_name', ''));
+  IF v_full_name = '' THEN
+    RAISE EXCEPTION 'Họ và tên thành viên không được để trống.';
+  END IF;
+
+  v_group := upper(trim(COALESCE(p_member ->> 'group_code', 'G1')));
+  IF v_group NOT IN ('G1', 'G2', 'G3', 'G4') THEN
+    v_group := 'G1';
+  END IF;
+
+  v_role := trim(COALESCE(p_member ->> 'role', 'Thành viên'));
+  IF v_role NOT IN ('Trưởng ban học tập', 'Ban học tập', 'Trưởng nhóm', 'Phó nhóm', 'Thành viên') THEN
+    v_role := 'Thành viên';
+  END IF;
+
   v_status := CASE WHEN lower(trim(COALESCE(p_member ->> 'status', 'active'))) = 'inactive' THEN 'inactive' ELSE 'active' END;
-  v_final_goal := COALESCE(trim(p_member ->> 'final_goal'), '');
+  v_final_goal := trim(COALESCE(p_member ->> 'final_goal', ''));
   IF v_final_goal NOT IN ('', '5km', '10km', '15km', '21km') THEN
     v_final_goal := '';
   END IF;
+  v_is_active := COALESCE((p_member ->> 'is_active')::BOOLEAN, v_status = 'active');
+
+  SELECT is_active INTO v_prev_active
+  FROM public.members
+  WHERE id = v_id;
+  v_existed := FOUND;
 
   INSERT INTO public.members (
-    id, stt, full_name, group_code, group_number, role, status,
+    id, stt, full_name, group_code, role, status,
     joined_date, inactive_date, final_goal, is_active, avatar_url
   )
   VALUES (
-    p_member ->> 'id',
+    v_id,
     GREATEST(1, COALESCE((p_member ->> 'stt')::INTEGER, 1)),
-    trim(p_member ->> 'full_name'),
+    v_full_name,
     v_group,
-    CASE v_group WHEN 'G1' THEN 1 WHEN 'G2' THEN 2 WHEN 'G3' THEN 3 WHEN 'G4' THEN 4 ELSE 1 END,
-    COALESCE(NULLIF(trim(p_member ->> 'role'), ''), 'Thành viên'),
+    v_role,
     v_status,
     COALESCE(NULLIF(p_member ->> 'joined_date', '')::DATE, CURRENT_DATE),
     CASE WHEN v_status = 'inactive' AND COALESCE(p_member ->> 'inactive_date', '') <> ''
       THEN (p_member ->> 'inactive_date')::DATE ELSE NULL END,
     v_final_goal,
-    COALESCE((p_member ->> 'is_active')::BOOLEAN, v_status = 'active'),
+    v_is_active,
     COALESCE(trim(p_member ->> 'avatar_url'), '')
   )
   ON CONFLICT (id) DO UPDATE
@@ -702,7 +732,6 @@ BEGIN
     stt = EXCLUDED.stt,
     full_name = EXCLUDED.full_name,
     group_code = EXCLUDED.group_code,
-    group_number = EXCLUDED.group_number,
     role = EXCLUDED.role,
     status = EXCLUDED.status,
     joined_date = EXCLUDED.joined_date,
@@ -710,6 +739,34 @@ BEGIN
     final_goal = EXCLUDED.final_goal,
     is_active = EXCLUDED.is_active,
     avatar_url = EXCLUDED.avatar_url;
+
+  IF v_is_active AND (NOT v_existed OR COALESCE(v_prev_active, false) = false) THEN
+    SELECT id INTO v_latest_pt_week_id
+    FROM public.pt_weeks
+    ORDER BY week_number DESC
+    LIMIT 1;
+
+    IF v_latest_pt_week_id IS NOT NULL THEN
+      INSERT INTO public.pt_weekly_records (
+        id, week_id, member_id, status, note, is_nominated, nomination_status, updated_by_role
+      )
+      VALUES (
+        CASE
+          WHEN COALESCE(trim(p_member ->> 'initial_pt_record_id'), '') <> ''
+            THEN public._sec_safe_uuid(p_member ->> 'initial_pt_record_id')
+          ELSE gen_random_uuid()
+        END,
+        v_latest_pt_week_id,
+        v_id,
+        'Chưa đạt',
+        '',
+        false,
+        'none',
+        v_actor.role
+      )
+      ON CONFLICT (week_id, member_id) DO NOTHING;
+    END IF;
+  END IF;
 END;
 $$;
 
@@ -1352,6 +1409,7 @@ DECLARE
   v_item JSONB;
   v_settings JSONB;
   v_group TEXT;
+  v_role TEXT;
   v_status TEXT;
   v_goal TEXT;
   v_gameshow_url TEXT;
@@ -1388,13 +1446,18 @@ BEGIN
 
   -- 1. Members
   FOR v_item IN SELECT * FROM jsonb_array_elements(COALESCE(p_data -> 'members', '[]'::JSONB)) LOOP
-    v_group := COALESCE(NULLIF(upper(trim(v_item ->> 'group_code')), ''), 'G1');
+    v_group := upper(trim(COALESCE(v_item ->> 'group_code', 'G1')));
+    IF v_group NOT IN ('G1', 'G2', 'G3', 'G4') THEN v_group := 'G1'; END IF;
+    v_role := trim(COALESCE(v_item ->> 'role', 'Thành viên'));
+    IF v_role NOT IN ('Trưởng ban học tập', 'Ban học tập', 'Trưởng nhóm', 'Phó nhóm', 'Thành viên') THEN
+      v_role := 'Thành viên';
+    END IF;
     v_status := CASE WHEN lower(trim(COALESCE(v_item ->> 'status', 'active'))) = 'inactive' THEN 'inactive' ELSE 'active' END;
     v_goal := COALESCE(trim(v_item ->> 'final_goal'), '');
     IF v_goal NOT IN ('', '5km', '10km', '15km', '21km') THEN v_goal := ''; END IF;
 
     INSERT INTO public.members (
-      id, stt, full_name, group_code, group_number, role, status,
+      id, stt, full_name, group_code, role, status,
       joined_date, inactive_date, final_goal, is_active, avatar_url
     )
     VALUES (
@@ -1402,8 +1465,7 @@ BEGIN
       GREATEST(1, COALESCE((v_item ->> 'stt')::INTEGER, 1)),
       trim(v_item ->> 'full_name'),
       v_group,
-      CASE v_group WHEN 'G1' THEN 1 WHEN 'G2' THEN 2 WHEN 'G3' THEN 3 WHEN 'G4' THEN 4 ELSE 1 END,
-      COALESCE(NULLIF(trim(v_item ->> 'role'), ''), 'Thành viên'),
+      v_role,
       v_status,
       COALESCE(NULLIF(v_item ->> 'joined_date', '')::DATE, CURRENT_DATE),
       CASE WHEN v_status = 'inactive' AND COALESCE(v_item ->> 'inactive_date', '') <> ''

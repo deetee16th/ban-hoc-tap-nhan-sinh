@@ -86,7 +86,8 @@ export interface ILearningDataService {
       username: string;
       sessionVersion: number | null;
       deleted: boolean;
-    }) => void
+    }) => void,
+    onRemoteError?: (message: string) => void
   ): () => void;
   getMembers(): Member[];
   saveMember(member: Member): Member[];
@@ -810,6 +811,27 @@ export class HybridLearningDataService implements ILearningDataService {
   private logNetworkFlushTimer: number | null = null;
   private recentLocalLogTs = new Map<string, number>();
   private recentLocalPtTs = new Map<string, number>();
+  private mutationSeq = 0;
+  private remoteErrorListeners = new Set<(message: string) => void>();
+  private inFlightMemberSaves = new Map<
+    string,
+    { seq: number; member: Member }
+  >();
+  private inFlightMemberDeletes = new Map<string, number>();
+  private inFlightPtStarterRecords = new Map<
+    string,
+    { seq: number; record: PtWeeklyRecord }
+  >();
+  private inFlightWeekSaves = new Map<
+    number,
+    { seq: number; week: WeekConfig }
+  >();
+
+  private emitRemoteError(message: string): void {
+    for (const listener of this.remoteErrorListeners) {
+      listener(message);
+    }
+  }
 
   private requireSessionToken(): string {
     const token = this.getAuthSession()?.sessionToken?.trim() ?? '';
@@ -919,7 +941,12 @@ export class HybridLearningDataService implements ILearningDataService {
       }
 
       const token = this.requireSessionToken();
-      if (!token) return;
+      if (!token) {
+        this.emitRemoteError(
+          'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại để lưu nhật ký điểm danh.'
+        );
+        return;
+      }
 
       void supabase
         .rpc('sec_upsert_daily_logs', {
@@ -931,6 +958,9 @@ export class HybridLearningDataService implements ILearningDataService {
             console.warn(
               '[Supabase] Lỗi lưu nhật ký điểm danh:',
               error.message
+            );
+            this.emitRemoteError(
+              `Không thể lưu nhật ký điểm danh lên máy chủ: ${error.message}`
             );
           }
         });
@@ -1092,13 +1122,55 @@ export class HybridLearningDataService implements ILearningDataService {
         };
       }
 
-      const members = normalizeMemberOrder(
-        ((membersRes.data ?? []) as MemberRow[]).map(mapRowToMember)
+      let rawMembers = ((membersRes.data ?? []) as MemberRow[]).map(
+        mapRowToMember
       );
-      const weeks = normalizeWeekOrder(
-        ((weeksRes.data ?? []) as WeekRow[]).map(mapRowToWeek)
-      );
-      const rawLogs = ((logsRes.data ?? []) as DailyLogRow[]).map(mapRowToLog);
+      if (this.inFlightMemberDeletes.size > 0) {
+        rawMembers = rawMembers.filter(
+          (m) => !this.inFlightMemberDeletes.has(m.id)
+        );
+      }
+      if (this.inFlightMemberSaves.size > 0) {
+        const memberIdx = new Map<string, number>();
+        for (let i = 0; i < rawMembers.length; i++) {
+          memberIdx.set(rawMembers[i].id, i);
+        }
+        for (const [id, entry] of this.inFlightMemberSaves.entries()) {
+          const idx = memberIdx.get(id);
+          if (idx !== undefined) {
+            rawMembers[idx] = entry.member;
+          } else {
+            memberIdx.set(id, rawMembers.length);
+            rawMembers.push(entry.member);
+          }
+        }
+      }
+      const members = normalizeMemberOrder(rawMembers);
+
+      let rawWeeks = ((weeksRes.data ?? []) as WeekRow[]).map(mapRowToWeek);
+      if (this.inFlightWeekSaves.size > 0) {
+        const weekIdx = new Map<number, number>();
+        for (let i = 0; i < rawWeeks.length; i++) {
+          weekIdx.set(rawWeeks[i].weekNumber, i);
+        }
+        for (const [wn, entry] of this.inFlightWeekSaves.entries()) {
+          const idx = weekIdx.get(wn);
+          if (idx !== undefined) {
+            rawWeeks[idx] = entry.week;
+          } else {
+            weekIdx.set(wn, rawWeeks.length);
+            rawWeeks.push(entry.week);
+          }
+        }
+      }
+      const weeks = normalizeWeekOrder(rawWeeks);
+
+      let rawLogs = ((logsRes.data ?? []) as DailyLogRow[]).map(mapRowToLog);
+      if (this.inFlightMemberDeletes.size > 0) {
+        rawLogs = rawLogs.filter(
+          (l) => !this.inFlightMemberDeletes.has(l.memberId)
+        );
+      }
       const logs = this.overlayPendingLogs(rawLogs);
       this.setLogsCache(logs);
 
@@ -1124,10 +1196,28 @@ export class HybridLearningDataService implements ILearningDataService {
             )
           : this.getPtWeeks();
 
-      const ptRecords =
+      let ptRecords =
         !ptRecordsRes.error && Array.isArray(ptRecordsRes.data)
           ? (ptRecordsRes.data as PtWeeklyRecordRow[]).map(mapRowToPtRecord)
           : this.getPtRecords();
+      if (this.inFlightMemberDeletes.size > 0) {
+        ptRecords = ptRecords.filter(
+          (r) => !this.inFlightMemberDeletes.has(r.memberId)
+        );
+      }
+      if (this.inFlightPtStarterRecords.size > 0) {
+        const existingKeys = new Set(
+          ptRecords.map((r) => `${r.weekId}::${r.memberId}`)
+        );
+        for (const [key, entry] of this.inFlightPtStarterRecords.entries()) {
+          if (
+            !existingKeys.has(key) &&
+            !this.inFlightMemberDeletes.has(entry.record.memberId)
+          ) {
+            ptRecords = [...ptRecords, entry.record];
+          }
+        }
+      }
 
       const learningHonors =
         !learningHonorsRes.error && Array.isArray(learningHonorsRes.data)
@@ -1181,8 +1271,12 @@ export class HybridLearningDataService implements ILearningDataService {
       username: string;
       sessionVersion: number | null;
       deleted: boolean;
-    }) => void
+    }) => void,
+    onRemoteError?: (message: string) => void
   ): () => void {
+    if (onRemoteError) {
+      this.remoteErrorListeners.add(onRemoteError);
+    }
     let debounceTimer: number | null = null;
 
     const triggerRefresh = () => {
@@ -1215,6 +1309,9 @@ export class HybridLearningDataService implements ILearningDataService {
 
     if (!supabase) {
       return () => {
+        if (onRemoteError) {
+          this.remoteErrorListeners.delete(onRemoteError);
+        }
         if (debounceTimer) window.clearTimeout(debounceTimer);
         window.removeEventListener('storage', handleStorageEvent);
       };
@@ -1361,6 +1458,9 @@ export class HybridLearningDataService implements ILearningDataService {
     window.addEventListener('online', handleWindowFocus);
 
     return () => {
+      if (onRemoteError) {
+        this.remoteErrorListeners.delete(onRemoteError);
+      }
       if (debounceTimer) window.clearTimeout(debounceTimer);
       window.removeEventListener('storage', handleStorageEvent);
       window.removeEventListener('focus', handleWindowFocus);
@@ -1412,24 +1512,9 @@ export class HybridLearningDataService implements ILearningDataService {
     const sorted = normalizeMemberOrder(next);
     writeStorageValue(STORAGE_KEYS.MEMBERS, sorted);
 
-    if (supabase) {
-      const token = this.requireSessionToken();
-      if (token) {
-        void supabase
-          .rpc('sec_save_member', {
-            p_token: token,
-            p_member: mapMemberToRow(normalizedMember),
-          })
-          .then(({ error }) => {
-            if (error) {
-              console.warn('[Supabase] Lỗi lưu thành viên:', error.message);
-            }
-          });
-      }
-    }
-
     // Tự động thêm thành viên mới (hoặc vừa kích hoạt lại) vào tuần Thể Chất mới nhất,
     // tuyệt đối không thêm ngược về các tuần quá khứ
+    let starterPtRecord: PtWeeklyRecord | null = null;
     const becameActive =
       normalizedMember.isActive !== false &&
       (!existing || existing.isActive === false);
@@ -1443,7 +1528,7 @@ export class HybridLearningDataService implements ILearningDataService {
             r.weekId === latestWeek.id && r.memberId === normalizedMember.id
         );
         if (!alreadyInLatest) {
-          const newRecord: PtWeeklyRecord = {
+          starterPtRecord = {
             id: generateUuid(),
             weekId: latestWeek.id,
             memberId: normalizedMember.id,
@@ -1455,19 +1540,83 @@ export class HybridLearningDataService implements ILearningDataService {
             nominationStatus: 'none',
             updatedAt: new Date().toISOString(),
           };
-          const nextPtRecords = [...ptRecords, newRecord];
+          const nextPtRecords = [...ptRecords, starterPtRecord];
           writeStorageValue(STORAGE_KEYS.PT_RECORDS, nextPtRecords);
-          if (supabase) {
-            const token = this.requireSessionToken();
-            if (token) {
-              void supabase.rpc('sec_upsert_pt_weekly_record', {
-                p_token: token,
-                p_record: mapPtRecordToRow(newRecord),
-              });
-            }
-          }
         }
       }
+    }
+
+    if (supabase) {
+      const token = this.requireSessionToken();
+      if (!token) {
+        this.emitRemoteError(
+          'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại để lưu thành viên.'
+        );
+        return sorted;
+      }
+
+      const seq = ++this.mutationSeq;
+      this.inFlightMemberDeletes.delete(normalizedMember.id);
+      this.inFlightMemberSaves.set(normalizedMember.id, {
+        seq,
+        member: normalizedMember,
+      });
+
+      const starterKey = starterPtRecord
+        ? `${starterPtRecord.weekId}::${starterPtRecord.memberId}`
+        : null;
+      if (starterPtRecord && starterKey) {
+        this.inFlightPtStarterRecords.set(starterKey, {
+          seq,
+          record: starterPtRecord,
+        });
+      }
+
+      const memberPayload = starterPtRecord
+        ? {
+            ...mapMemberToRow(normalizedMember),
+            initial_pt_record_id: starterPtRecord.id,
+          }
+        : mapMemberToRow(normalizedMember);
+
+      const clearInFlight = () => {
+        const saveEntry = this.inFlightMemberSaves.get(normalizedMember.id);
+        if (saveEntry && saveEntry.seq === seq) {
+          this.inFlightMemberSaves.delete(normalizedMember.id);
+        }
+        if (starterKey) {
+          const ptEntry = this.inFlightPtStarterRecords.get(starterKey);
+          if (ptEntry && ptEntry.seq === seq) {
+            this.inFlightPtStarterRecords.delete(starterKey);
+          }
+        }
+      };
+
+      void supabase
+        .rpc('sec_save_member', {
+          p_token: token,
+          p_member: memberPayload,
+        })
+        .then(
+          ({ error }) => {
+            clearInFlight();
+            if (error) {
+              console.warn('[Supabase] Lỗi lưu thành viên:', error.message);
+              this.emitRemoteError(
+                `Không thể lưu thành viên lên máy chủ: ${error.message}`
+              );
+            }
+          },
+          (err: unknown) => {
+            clearInFlight();
+            const message =
+              err instanceof Error ? err.message : 'Lỗi kết nối máy chủ.';
+            console.warn('[Supabase] Lỗi lưu thành viên:', message);
+            this.emitRemoteError(
+              `Không thể lưu thành viên lên máy chủ: ${message}`
+            );
+          }
+        );
     }
 
     return sorted;
@@ -1501,17 +1650,49 @@ export class HybridLearningDataService implements ILearningDataService {
 
     if (supabase) {
       const token = this.requireSessionToken();
-      if (token) {
+      if (!token) {
+        this.emitRemoteError(
+          'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại để xóa thành viên.'
+        );
+      } else {
+        const seq = ++this.mutationSeq;
+        this.inFlightMemberSaves.delete(memberId);
+        for (const key of Array.from(this.inFlightPtStarterRecords.keys())) {
+          if (key.endsWith(`::${memberId}`)) {
+            this.inFlightPtStarterRecords.delete(key);
+          }
+        }
+        this.inFlightMemberDeletes.set(memberId, seq);
+        const clearDelete = () => {
+          if (this.inFlightMemberDeletes.get(memberId) === seq) {
+            this.inFlightMemberDeletes.delete(memberId);
+          }
+        };
         void supabase
           .rpc('sec_delete_member', {
             p_token: token,
             p_member_id: memberId,
           })
-          .then(({ error }) => {
-            if (error) {
-              console.warn('[Supabase] Lỗi xóa thành viên:', error.message);
+          .then(
+            ({ error }) => {
+              clearDelete();
+              if (error) {
+                console.warn('[Supabase] Lỗi xóa thành viên:', error.message);
+                this.emitRemoteError(
+                  `Không thể xóa thành viên trên máy chủ: ${error.message}`
+                );
+              }
+            },
+            (err: unknown) => {
+              clearDelete();
+              const message =
+                err instanceof Error ? err.message : 'Lỗi kết nối máy chủ.';
+              console.warn('[Supabase] Lỗi xóa thành viên:', message);
+              this.emitRemoteError(
+                `Không thể xóa thành viên trên máy chủ: ${message}`
+              );
             }
-          });
+          );
       }
     }
 
@@ -1586,17 +1767,47 @@ export class HybridLearningDataService implements ILearningDataService {
 
     if (supabase) {
       const token = this.requireSessionToken();
-      if (token) {
+      if (!token) {
+        this.emitRemoteError(
+          'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại để lưu tuần học.'
+        );
+      } else {
+        const seq = ++this.mutationSeq;
+        this.inFlightWeekSaves.set(normalized.weekNumber, {
+          seq,
+          week: normalized,
+        });
+        const clearWeek = () => {
+          const entry = this.inFlightWeekSaves.get(normalized.weekNumber);
+          if (entry && entry.seq === seq) {
+            this.inFlightWeekSaves.delete(normalized.weekNumber);
+          }
+        };
         void supabase
           .rpc('sec_save_week', {
             p_token: token,
             p_week: mapWeekToRow(normalized),
           })
-          .then(({ error }) => {
-            if (error) {
-              console.warn('[Supabase] Lỗi lưu tuần học:', error.message);
+          .then(
+            ({ error }) => {
+              clearWeek();
+              if (error) {
+                console.warn('[Supabase] Lỗi lưu tuần học:', error.message);
+                this.emitRemoteError(
+                  `Không thể lưu tuần học lên máy chủ: ${error.message}`
+                );
+              }
+            },
+            (err: unknown) => {
+              clearWeek();
+              const message =
+                err instanceof Error ? err.message : 'Lỗi kết nối máy chủ.';
+              console.warn('[Supabase] Lỗi lưu tuần học:', message);
+              this.emitRemoteError(
+                `Không thể lưu tuần học lên máy chủ: ${message}`
+              );
             }
-          });
+          );
       }
     }
 
@@ -2325,7 +2536,11 @@ export class HybridLearningDataService implements ILearningDataService {
 
     if (supabase) {
       const token = this.requireSessionToken();
-      if (token) {
+      if (!token) {
+        this.emitRemoteError(
+          'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại để lưu cấu hình giao diện.'
+        );
+      } else {
         void supabase
           .rpc('sec_save_ui_settings', {
             p_token: token,
@@ -2334,6 +2549,9 @@ export class HybridLearningDataService implements ILearningDataService {
           .then(({ error }) => {
             if (error) {
               console.warn('[Supabase] Lỗi lưu cấu hình giao diện:', error.message);
+              this.emitRemoteError(
+                `Không thể lưu cấu hình giao diện lên máy chủ: ${error.message}`
+              );
             }
           });
       }
@@ -2428,7 +2646,11 @@ export class HybridLearningDataService implements ILearningDataService {
 
     if (supabase) {
       const token = this.requireSessionToken();
-      if (token) {
+      if (!token) {
+        this.emitRemoteError(
+          'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại để lưu ghi chú trình bày nhóm.'
+        );
+      } else {
         void supabase
           .rpc('sec_save_group_note', {
             p_token: token,
@@ -2439,6 +2661,9 @@ export class HybridLearningDataService implements ILearningDataService {
           .then(({ error }) => {
             if (error) {
               console.warn('[Supabase] Lỗi lưu ghi chú trình bày nhóm:', error.message);
+              this.emitRemoteError(
+                `Không thể lưu ghi chú trình bày nhóm lên máy chủ: ${error.message}`
+              );
             }
           });
       }

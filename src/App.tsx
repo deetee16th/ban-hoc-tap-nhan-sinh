@@ -297,6 +297,18 @@ export function App() {
           }
         }
         void checkSessionValidity();
+      },
+      (errorMessage) => {
+        if (!isMounted) return;
+        notify(errorMessage, 'info');
+        void checkSessionValidity();
+        if (dataService.isRemoteEnabled()) {
+          void dataService.syncFromRemote().then((remoteDataset) => {
+            if (isMounted && remoteDataset) {
+              applyDataset(remoteDataset);
+            }
+          });
+        }
       }
     );
 
