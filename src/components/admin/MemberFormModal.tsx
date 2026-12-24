@@ -11,16 +11,22 @@ import {
   ROLE_OPTIONS,
 } from '../../types';
 import {
+  formatShortDateVN,
+  getTodayIsoLocal,
+} from '../../utils/analytics';
+import {
   compressAvatarImageFile,
   FUN_AVATAR_PRESETS,
 } from '../../utils/funAvatars';
 import { MemberFunAvatar } from '../common/MemberFunAvatar';
+import { SmartDateInput } from '../common/SmartDateInput';
 
 interface MemberFormModalProps {
   isOpen: boolean;
   editingMember: Member | null;
   nextStt: number;
   defaultJoinedDate: string;
+  weekStartDate?: string;
   groupNames: Record<GroupId, string>;
   onClose: () => void;
   onSave: (member: Member) => void;
@@ -31,6 +37,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   editingMember,
   nextStt,
   defaultJoinedDate,
+  weekStartDate,
   groupNames,
   onClose,
   onSave,
@@ -83,16 +90,17 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       setGroup(editingMember.group);
       setRole(editingMember.role);
       setStatus(editingMember.status);
-      setJoinedDate(editingMember.joinedDate || defaultJoinedDate);
+      setJoinedDate(editingMember.joinedDate || getTodayIsoLocal());
       setInactiveDate(editingMember.inactiveDate ?? '');
       setAvatarUrl(editingMember.avatarUrl ?? '');
     } else {
+      const todayIso = getTodayIsoLocal();
       setFullName('');
       setStt(nextStt);
       setGroup('G1');
       setRole('Thành viên');
       setStatus('active');
-      setJoinedDate(defaultJoinedDate);
+      setJoinedDate(todayIso);
       setInactiveDate('');
       setAvatarUrl('');
     }
@@ -124,7 +132,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const handleStatusChange = (nextStatus: MemberStatus) => {
     setStatus(nextStatus);
     if (nextStatus === 'inactive' && !inactiveDate) {
-      setInactiveDate(defaultJoinedDate);
+      setInactiveDate(getTodayIsoLocal());
     }
     if (error) setError('');
   };
@@ -137,7 +145,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       return;
     }
     if (!joinedDate) {
-      setError('Vui lòng chọn ngày tham gia lớp.');
+      setError('Vui lòng nhập ngày tham gia hợp lệ (dd/mm/yyyy).');
       return;
     }
     if (status === 'inactive' && !inactiveDate) {
@@ -378,15 +386,30 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
               >
                 Ngày tham gia
               </label>
-              <input
+              <SmartDateInput
                 id="member-joined-date"
-                type="date"
                 value={joinedDate}
-                onChange={(e) => {
-                  setJoinedDate(e.target.value);
+                accent="emerald"
+                onChange={(nextIso) => {
+                  setJoinedDate(nextIso);
                   if (error) setError('');
                 }}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 focus:bg-surface border border-slate-200 text-sm sm:text-base font-semibold text-slate-900 tabular-nums"
+                presets={(() => {
+                  const todayIso = getTodayIsoLocal();
+                  const list = [
+                    {
+                      label: `Hôm nay (${formatShortDateVN(todayIso)})`,
+                      value: todayIso,
+                    },
+                  ];
+                  if (weekStartDate && weekStartDate !== todayIso) {
+                    list.push({
+                      label: `Đầu tuần (${formatShortDateVN(weekStartDate)})`,
+                      value: weekStartDate,
+                    });
+                  }
+                  return list;
+                })()}
               />
             </div>
           </div>
@@ -432,15 +455,20 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                 >
                   Ngày bắt đầu nghỉ (inactiveDate) *
                 </label>
-                <input
+                <SmartDateInput
                   id="member-inactive-date"
-                  type="date"
                   value={inactiveDate}
-                  onChange={(e) => {
-                    setInactiveDate(e.target.value);
+                  accent="emerald"
+                  onChange={(nextIso) => {
+                    setInactiveDate(nextIso);
                     if (error) setError('');
                   }}
-                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-surface border border-slate-300 text-sm font-semibold text-slate-900 tabular-nums"
+                  presets={[
+                    {
+                      label: `Hôm nay (${formatShortDateVN(getTodayIsoLocal())})`,
+                      value: getTodayIsoLocal(),
+                    },
+                  ]}
                 />
                 <p className="text-xs text-slate-500 leading-relaxed">
                   Từ ngày này trở đi, học viên sẽ tự động ẩn khỏi Sổ Theo Dõi Ngày và không tính vào tỷ lệ vắng của nhóm, nhưng vẫn giữ nguyên dữ liệu lịch sử cũ.

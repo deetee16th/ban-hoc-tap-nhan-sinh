@@ -12,6 +12,7 @@ import {
   isLogGraded,
   isSundayIsoDate,
 } from '../../utils/analytics';
+import { SmartDateInput } from '../common/SmartDateInput';
 
 interface WeekManagerSectionProps {
   weeks: WeekConfig[];
@@ -523,12 +524,11 @@ export const WeekManagerSection: React.FC<WeekManagerSectionProps> = ({
               >
                 Ngày bắt đầu *
               </label>
-              <input
+              <SmartDateInput
                 id="week-start-input"
-                type="date"
+                accent="emerald"
                 value={startDate}
-                onChange={(e) => handleDateRangeChange(e.target.value, endDate)}
-                className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-surface border border-slate-300 text-sm font-semibold text-slate-900 tabular-nums"
+                onChange={(nextIso) => handleDateRangeChange(nextIso, endDate)}
               />
             </div>
             <div>
@@ -547,14 +547,11 @@ export const WeekManagerSection: React.FC<WeekManagerSectionProps> = ({
                   Đặt +6 ngày
                 </button>
               </div>
-              <input
+              <SmartDateInput
                 id="week-end-input"
-                type="date"
+                accent="emerald"
                 value={endDate}
-                onChange={(e) =>
-                  handleDateRangeChange(startDate, e.target.value)
-                }
-                className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-surface border border-slate-300 text-sm font-semibold text-slate-900 tabular-nums"
+                onChange={(nextIso) => handleDateRangeChange(startDate, nextIso)}
               />
             </div>
           </div>

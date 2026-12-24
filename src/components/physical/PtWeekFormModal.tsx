@@ -4,6 +4,7 @@ import { Calendar, Check, Trash2, X } from 'lucide-react';
 import { PtWeek, PtWeeklyRecord } from '../../types';
 import { addDaysToIsoDate } from '../../utils/analytics';
 import { computeNextPtWeekDefaults } from '../../utils/ptAnalytics';
+import { SmartDateInput } from '../common/SmartDateInput';
 
 interface PtWeekFormModalProps {
   isOpen: boolean;
@@ -247,15 +248,14 @@ export const PtWeekFormModal: React.FC<PtWeekFormModalProps> = ({
               >
                 Ngày bắt đầu (Thứ 6)
               </label>
-              <input
+              <SmartDateInput
                 id="pt-week-start"
-                type="date"
+                accent="teal"
                 value={startDate}
-                onChange={(e) => {
-                  setStartDate(e.target.value);
+                onChange={(nextIso) => {
+                  setStartDate(nextIso);
                   setError('');
                 }}
-                className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-900 tabular-nums"
               />
             </div>
 
@@ -275,15 +275,14 @@ export const PtWeekFormModal: React.FC<PtWeekFormModalProps> = ({
                   Đặt +6 ngày
                 </button>
               </div>
-              <input
+              <SmartDateInput
                 id="pt-week-end"
-                type="date"
+                accent="teal"
                 value={endDate}
-                onChange={(e) => {
-                  setEndDate(e.target.value);
+                onChange={(nextIso) => {
+                  setEndDate(nextIso);
                   setError('');
                 }}
-                className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-900 tabular-nums"
               />
             </div>
           </div>

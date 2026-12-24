@@ -43,6 +43,7 @@ import {
 } from '../../utils/funAvatars';
 import { exportPtWeekToExcel } from '../../utils/ptExcelExport';
 import { MemberFunAvatar } from '../common/MemberFunAvatar';
+import { SmartDateInput } from '../common/SmartDateInput';
 import { PtHonorManagerSection } from './PtHonorManagerSection';
 import { PtSettingsView } from './PtSettingsView';
 import { PT_GROUP_LEFT_BORDER, PT_GROUP_PILL } from './PtStyleHelpers';
@@ -229,7 +230,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
     setSttInput(nextStt);
     setGroupInput('G1');
     setRoleInput('Thành viên');
-    setJoinedDateInput(latestWeek?.startDate ?? todayIso);
+    setJoinedDateInput(todayIso);
     setGoalInput('');
     setIsActiveInput(true);
     setAvatarUrlInput('');
@@ -318,6 +319,10 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
     const cleanName = fullNameInput.trim();
     if (!cleanName) {
       setFormError('Vui lòng nhập họ và tên học viên.');
+      return;
+    }
+    if (!joinedDateInput) {
+      setFormError('Vui lòng nhập ngày tham gia hợp lệ (dd/mm/yyyy).');
       return;
     }
     const parsedStt = Math.max(1, Number(sttInput) || nextStt);
@@ -1146,7 +1151,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label
                       htmlFor="pt-mem-role"
@@ -1176,12 +1181,33 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                     >
                       Ngày tham gia
                     </label>
-                    <input
+                    <SmartDateInput
                       id="pt-mem-joined"
-                      type="date"
+                      accent="teal"
                       value={joinedDateInput}
-                      onChange={(e) => setJoinedDateInput(e.target.value)}
-                      className="w-full h-11 px-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-900 tabular-nums"
+                      onChange={(nextIso) => {
+                        setJoinedDateInput(nextIso);
+                        if (formError) setFormError('');
+                      }}
+                      presets={(() => {
+                        const todayIso = getTodayIsoLocal();
+                        const list = [
+                          {
+                            label: `Hôm nay (${formatShortDateVN(todayIso)})`,
+                            value: todayIso,
+                          },
+                        ];
+                        if (
+                          currentWeek?.startDate &&
+                          currentWeek.startDate !== todayIso
+                        ) {
+                          list.push({
+                            label: `Đầu tuần (${formatShortDateVN(currentWeek.startDate)})`,
+                            value: currentWeek.startDate,
+                          });
+                        }
+                        return list;
+                      })()}
                     />
                   </div>
                 </div>

@@ -1000,7 +1000,8 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
             isOpen={isModalOpen}
             editingMember={editingMember}
             nextStt={nextStt}
-            defaultJoinedDate={currentWeek?.startDate ?? getTodayIsoLocal()}
+            defaultJoinedDate={getTodayIsoLocal()}
+            weekStartDate={currentWeek?.startDate}
             groupNames={uiSettings.groupNames}
             onClose={() => setIsModalOpen(false)}
             onSave={(saved) => {
