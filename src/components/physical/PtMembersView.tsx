@@ -30,6 +30,7 @@ import {
   PtWeeklyRecord,
   ROLE_OPTIONS,
   UiSettings,
+  UserAccount,
 } from '../../types';
 import {
   formatDateVN,
@@ -56,6 +57,7 @@ interface PtMembersViewProps {
   selectedWeekId: string;
   onSelectWeek: (weekId: string) => void;
   ptRecords: PtWeeklyRecord[];
+  accounts?: UserAccount[];
   uiSettings: UiSettings;
   onSaveMember: (member: Member) => void;
   onDeleteMember: (memberId: string) => void;
@@ -85,6 +87,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
   selectedWeekId,
   onSelectWeek,
   ptRecords,
+  accounts = [],
   uiSettings,
   onSaveMember,
   onDeleteMember,
@@ -304,6 +307,9 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
     const updated: Member = {
       ...member,
       isActive: nextActive,
+      ...(nextActive && member.status === 'inactive'
+        ? { status: 'active' as const, inactiveDate: undefined }
+        : {}),
     };
     onSaveMember(updated);
 
@@ -353,9 +359,21 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
       fullName: cleanName,
       group: groupInput,
       role: roleInput,
-      status: editingMember?.status ?? (isActiveInput ? 'active' : 'inactive'),
+      status: editingMember
+        ? isActiveInput && editingMember.status === 'inactive'
+          ? 'active'
+          : editingMember.status
+        : isActiveInput
+          ? 'active'
+          : 'inactive',
       joinedDate: joinedDateInput || editingMember?.joinedDate || todayIso,
-      inactiveDate: editingMember?.inactiveDate,
+      inactiveDate: editingMember
+        ? isActiveInput && editingMember.status === 'inactive'
+          ? undefined
+          : editingMember.inactiveDate
+        : isActiveInput
+          ? undefined
+          : todayIso,
       finalGoal: goalInput,
       isActive: isActiveInput,
       avatarUrl: avatarUrlInput.trim(),
@@ -981,6 +999,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
           <PtSettingsView
             uiSettings={uiSettings}
             members={members}
+            accounts={accounts}
             isAdmin={isAdmin}
             embedded
             onSavePtSettings={onSavePtSystemSettings}

@@ -280,22 +280,16 @@ export function App() {
           applyDataset(updatedDataset);
         }
       },
-      ({ username, sessionVersion, deleted }) => {
+      ({ username, deleted }) => {
         if (!isMounted) return;
         const activeSession = dataService.getAuthSession();
         if (
           activeSession &&
-          username.toLowerCase() === activeSession.username.toLowerCase()
+          username.toLowerCase() === activeSession.username.toLowerCase() &&
+          deleted
         ) {
-          if (
-            deleted ||
-            (sessionVersion !== null &&
-              typeof activeSession.sessionVersion === 'number' &&
-              sessionVersion !== activeSession.sessionVersion)
-          ) {
-            forceLogoutDueToPasswordChange();
-            return;
-          }
+          forceLogoutDueToPasswordChange();
+          return;
         }
         void checkSessionValidity();
       },
@@ -412,6 +406,7 @@ export function App() {
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (document.querySelector('[role="dialog"]')) return;
         setIsLearningPresentation(false);
         setIsPtPresentation(false);
       }
@@ -594,17 +589,7 @@ export function App() {
           a.id === sessionBefore.accountId
       );
       if (currentAccAfter) {
-        const updatedSelfPassword =
-          Boolean(updates.newPassword?.trim()) &&
-          (currentAccAfter.username.toLowerCase() ===
-            sessionBefore.username.toLowerCase() ||
-            currentAccAfter.id === accountId);
-        if (updatedSelfPassword) {
-          forceLogoutDueToPasswordChange();
-        } else {
-          dataService.setAuthSession(currentAccAfter);
-          setCurrentUser(currentAccAfter);
-        }
+        setCurrentUser(currentAccAfter);
       }
     }
   };
@@ -667,6 +652,11 @@ export function App() {
     const res = await dataService.deletePtWeek(weekId);
     setPtWeeks(res.ptWeeks);
     setPtRecords(res.ptRecords);
+    setSelectedPtWeekId((prev) =>
+      res.ptWeeks.some((w) => w.id === prev)
+        ? prev
+        : pickDefaultPtWeekId(res.ptWeeks)
+    );
   };
 
   const handleSyncMembersToPtWeek = async (weekId: string): Promise<number> => {
@@ -968,6 +958,7 @@ export function App() {
             members={members}
             ptWeeks={ptWeeks}
             ptRecords={ptRecords}
+            accounts={accounts}
             uiSettings={uiSettings}
             isGameshowOpen={isGameshowOpen}
             onOpenGameshowModal={() => setIsGameshowOpen(true)}

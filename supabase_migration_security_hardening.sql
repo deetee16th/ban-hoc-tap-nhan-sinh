@@ -369,7 +369,16 @@ BEGIN
   WHERE lower(username) = v_username
   LIMIT 1;
 
-  IF NOT FOUND OR v_acc.password IS NULL OR extensions.crypt(v_pwd, v_acc.password) <> v_acc.password THEN
+  IF NOT FOUND
+     OR v_acc.password IS NULL
+     OR (
+       extensions.crypt(v_pwd, v_acc.password) <> v_acc.password
+       AND (
+         trim(v_pwd) = ''
+         OR extensions.crypt(trim(v_pwd), v_acc.password) <> v_acc.password
+       )
+     )
+  THEN
     v_new_failed := CASE
       WHEN v_limit.username IS NOT NULL AND (v_limit.locked_until IS NULL OR v_limit.locked_until <= NOW())
         THEN COALESCE(v_limit.failed_count, 0) + 1
@@ -603,9 +612,11 @@ SET search_path TO 'public', 'extensions'
 AS $$
 DECLARE
   v_actor RECORD;
+  v_actor_token_hash TEXT;
   v_target TEXT := lower(trim(COALESCE(p_username, '')));
   v_name TEXT := trim(COALESCE(p_name, ''));
   v_new_pwd TEXT := trim(COALESCE(p_new_password, ''));
+  v_new_version INTEGER;
 BEGIN
   SELECT * INTO v_actor FROM public._sec_require_session(p_token);
   IF v_actor.role <> 'admin' THEN
@@ -621,15 +632,40 @@ BEGIN
       RAISE EXCEPTION 'Mật khẩu mới cần ít nhất 4 ký tự.';
     END IF;
 
+    v_actor_token_hash := encode(
+      extensions.digest(convert_to(trim(p_token), 'UTF8'), 'sha256'),
+      'hex'
+    );
+
     UPDATE public.app_accounts
     SET
       name = COALESCE(NULLIF(v_name, ''), name),
       password = extensions.crypt(v_new_pwd, extensions.gen_salt('bf', 10)),
       session_version = session_version + 1
-    WHERE lower(username) = v_target;
+    WHERE lower(username) = v_target
+    RETURNING session_version INTO v_new_version;
 
-    DELETE FROM public.app_sessions WHERE lower(username) = v_target;
-    DELETE FROM public.auth_rate_limits WHERE username = v_target;
+    IF v_target = lower(v_actor.username) THEN
+      UPDATE public.app_sessions
+      SET
+        session_version = v_new_version,
+        expires_at = NOW() + INTERVAL '30 days'
+      WHERE lower(username) = v_target
+        AND token_hash = v_actor_token_hash;
+
+      UPDATE public.app_sessions
+      SET expires_at = NOW() - INTERVAL '1 second'
+      WHERE lower(username) = v_target
+        AND token_hash <> v_actor_token_hash;
+    ELSE
+      UPDATE public.app_sessions
+      SET expires_at = NOW() - INTERVAL '1 second'
+      WHERE lower(username) = v_target;
+    END IF;
+
+    UPDATE public.auth_rate_limits
+    SET failed_count = 0, locked_until = NULL, updated_at = NOW()
+    WHERE username = v_target;
   ELSE
     UPDATE public.app_accounts
     SET name = COALESCE(NULLIF(v_name, ''), name)

@@ -2094,7 +2094,8 @@ export class HybridLearningDataService implements ILearningDataService {
     const matched = accounts.find(
       (acc) =>
         acc.username.toLowerCase() === normalizedUsername &&
-        acc.password === password
+        (acc.password === password ||
+          (password.trim().length > 0 && acc.password === password.trim()))
     );
     if (matched) {
       this.setAuthSession(matched, { sessionVersion: 1 });
@@ -2158,6 +2159,27 @@ export class HybridLearningDataService implements ILearningDataService {
               : acc
           );
       writeStorageValue(STORAGE_KEYS.ACCOUNTS, nextList);
+
+      const activeSession = this.getAuthSession();
+      if (activeSession && Array.isArray(data)) {
+        const selfRow = (data as AccountRow[]).find(
+          (row) =>
+            String(row.username ?? '').trim().toLowerCase() ===
+            activeSession.username.toLowerCase()
+        );
+        if (selfRow) {
+          this.setAuthSession(
+            { ...mapRowToAccount(selfRow), password: '' },
+            {
+              sessionToken: activeSession.sessionToken,
+              sessionVersion:
+                typeof selfRow.session_version === 'number'
+                  ? selfRow.session_version
+                  : activeSession.sessionVersion,
+            }
+          );
+        }
+      }
       return nextList;
     }
 
@@ -2172,6 +2194,17 @@ export class HybridLearningDataService implements ILearningDataService {
         : acc
     );
     writeStorageValue(STORAGE_KEYS.ACCOUNTS, next);
+    const activeSession = this.getAuthSession();
+    if (activeSession) {
+      const updatedSelf = next.find(
+        (acc) =>
+          acc.username.toLowerCase() === activeSession.username.toLowerCase() ||
+          acc.id === activeSession.accountId
+      );
+      if (updatedSelf) {
+        this.setAuthSession(updatedSelf);
+      }
+    }
     return next;
   }
 

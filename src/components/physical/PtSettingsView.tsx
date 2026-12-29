@@ -6,12 +6,19 @@ import {
   Settings,
   ShieldCheck,
 } from 'lucide-react';
-import { GroupId, isSafeHttpUrl, Member, UiSettings } from '../../types';
+import {
+  GroupId,
+  isSafeHttpUrl,
+  Member,
+  UiSettings,
+  UserAccount,
+} from '../../types';
 import { GroupManagerSection } from '../common/GroupManagerSection';
 
 interface PtSettingsViewProps {
   uiSettings: UiSettings;
   members?: Member[];
+  accounts?: UserAccount[];
   isAdmin: boolean;
   embedded?: boolean;
   onSavePtSettings: (input: {
@@ -27,6 +34,7 @@ interface PtSettingsViewProps {
 export const PtSettingsView: React.FC<PtSettingsViewProps> = ({
   uiSettings,
   members = [],
+  accounts = [],
   isAdmin,
   embedded = false,
   onSavePtSettings,
@@ -159,6 +167,7 @@ export const PtSettingsView: React.FC<PtSettingsViewProps> = ({
           <GroupManagerSection
             uiSettings={uiSettings}
             members={members}
+            accounts={accounts}
             accent="teal"
             onSaveGroupNames={(nextGroupNames: Record<GroupId, string>) =>
               onSaveUiSettings({
@@ -233,7 +242,7 @@ export const PtSettingsView: React.FC<PtSettingsViewProps> = ({
                 Quản lý tài khoản &amp; mật khẩu toàn lớp (Độc quyền Admin)
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Tài khoản của cả Ban Học Tập, Ban Thể Chất và Nhóm 1–4 được quản lý tập trung một nơi duy nhất tại mục Quản Lý Lớp bên Ban Học Tập.
+                Tài khoản của cả Ban Học Tập, Ban Thể Chất và các Cán sự Nhóm được quản lý tập trung một nơi duy nhất tại mục Quản Lý Lớp bên Ban Học Tập.
               </p>
             </div>
           </div>

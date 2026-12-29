@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ExternalLink, Trophy, X } from 'lucide-react';
+import { isSafeHttpUrl } from '../../types';
 
 interface GameshowModalProps {
   isOpen: boolean;
@@ -53,12 +54,8 @@ export const GameshowModal: React.FC<GameshowModalProps> = ({
     e.preventDefault();
     if (!isAdmin || saving) return;
     const trimmed = urlInput.trim();
-    if (
-      trimmed &&
-      !trimmed.startsWith('https://') &&
-      !trimmed.startsWith('http://')
-    ) {
-      setError('Link Gameshow cần bắt đầu bằng https:// hoặc http://');
+    if (trimmed && !isSafeHttpUrl(trimmed)) {
+      setError('Link Gameshow cần bắt đầu bằng https:// hoặc http:// và hợp lệ.');
       return;
     }
 

@@ -828,7 +828,13 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {accounts.map((acc) => {
               const isEditingAccount = editingAccountId === acc.id;
-              const roleBadge = getRoleStandardLabel(acc);
+              const roleBadge = getRoleStandardLabel(acc, uiSettings.groupNames);
+              const isGroupAcc =
+                acc.role === 'group' || acc.role === 'group_officer';
+              const isOrphanedGroup =
+                isGroupAcc &&
+                Boolean(acc.assignedGroup) &&
+                !activeGroupIds.includes(acc.assignedGroup as GroupId);
               const isProtectedRoot =
                 acc.username.toLowerCase() === 'admin' || acc.id === 'acc-admin';
 
@@ -856,6 +862,14 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       <span>Mật khẩu đã mã hóa 1 chiều (bcrypt)</span>
                     </div>
+                    {isOrphanedGroup && (
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          Nhóm {acc.assignedGroup} hiện không có trong danh sách nhóm
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {isEditingAccount ? (
@@ -902,33 +916,30 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
                           </button>
                         </div>
 
-                        <div className="relative flex items-center gap-1.5">
-                          <input
-                            id={`acc-pwd-${acc.id}`}
-                            type={showNewPwdInput ? 'text' : 'password'}
-                            value={editPasswordInput}
-                            onChange={(e) => setEditPasswordInput(e.target.value)}
-                            disabled={savingAccountId === acc.id}
-                            placeholder="Nhập mật khẩu mới (>= 4 ký tự)"
-                            className="w-full min-h-[38px] pl-3 pr-9 py-1.5 rounded-lg bg-surface border border-slate-300 focus:border-emerald-500 text-sm font-mono font-semibold text-slate-900"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowNewPwdInput((v) => !v)}
-                            aria-label={showNewPwdInput ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                            className="tap-compact absolute right-2 text-slate-500 hover:text-slate-800 p-1"
-                            style={
-                              editPasswordInput
-                                ? { right: '2.75rem' }
-                                : undefined
-                            }
-                          >
-                            {showNewPwdInput ? (
-                              <EyeOff className="w-3.5 h-3.5" />
-                            ) : (
-                              <Eye className="w-3.5 h-3.5" />
-                            )}
-                          </button>
+                        <div className="flex items-center gap-1.5">
+                          <div className="relative flex-1 min-w-0">
+                            <input
+                              id={`acc-pwd-${acc.id}`}
+                              type={showNewPwdInput ? 'text' : 'password'}
+                              value={editPasswordInput}
+                              onChange={(e) => setEditPasswordInput(e.target.value)}
+                              disabled={savingAccountId === acc.id}
+                              placeholder="Nhập mật khẩu mới (>= 4 ký tự)"
+                              className="w-full min-h-[38px] pl-3 pr-9 py-1.5 rounded-lg bg-surface border border-slate-300 focus:border-emerald-500 text-sm font-mono font-semibold text-slate-900"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowNewPwdInput((v) => !v)}
+                              aria-label={showNewPwdInput ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                              className="tap-compact absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 p-1"
+                            >
+                              {showNewPwdInput ? (
+                                <EyeOff className="w-3.5 h-3.5" />
+                              ) : (
+                                <Eye className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
                           {editPasswordInput.trim() && (
                             <button
                               type="button"
@@ -1128,7 +1139,7 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({
                       </h3>
                       <p className="text-xs font-semibold text-emerald-700">
                         @{deletingAccount.username} •{' '}
-                        {getRoleStandardLabel(deletingAccount)}
+                        {getRoleStandardLabel(deletingAccount, uiSettings.groupNames)}
                       </p>
                     </div>
                   </div>

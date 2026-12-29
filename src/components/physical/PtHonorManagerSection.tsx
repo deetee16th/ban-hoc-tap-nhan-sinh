@@ -593,10 +593,6 @@ export const PtHonorManagerSection: React.FC<PtHonorManagerSectionProps> = ({
     }
   };
 
-  if (!currentWeek) {
-    return null;
-  }
-
   const activeGroupIds = useMemo(
     () =>
       getGroupIds(
@@ -614,6 +610,10 @@ export const PtHonorManagerSection: React.FC<PtHonorManagerSectionProps> = ({
       setManualGroupFilter('ALL');
     }
   }, [activeGroupIds, manualGroupFilter]);
+
+  if (!currentWeek) {
+    return null;
+  }
 
   return (
     <section className="bg-surface rounded-2xl border border-slate-200 shadow-soft p-4 sm:p-5 space-y-4">

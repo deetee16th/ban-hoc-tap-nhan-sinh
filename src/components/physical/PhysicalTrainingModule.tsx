@@ -7,6 +7,7 @@ import {
   PtWeek,
   PtWeeklyRecord,
   UiSettings,
+  UserAccount,
 } from '../../types';
 import {
   canAccessPtManageTab,
@@ -30,6 +31,7 @@ interface PhysicalTrainingModuleProps {
   members: Member[];
   ptWeeks: PtWeek[];
   ptRecords: PtWeeklyRecord[];
+  accounts?: UserAccount[];
   uiSettings: UiSettings;
   isGameshowOpen: boolean;
   onOpenGameshowModal: () => void;
@@ -70,6 +72,7 @@ export const PhysicalTrainingModule: React.FC<PhysicalTrainingModuleProps> = ({
   members,
   ptWeeks,
   ptRecords,
+  accounts = [],
   uiSettings,
   isGameshowOpen,
   onCloseGameshowModal,
@@ -175,6 +178,7 @@ export const PhysicalTrainingModule: React.FC<PhysicalTrainingModuleProps> = ({
           selectedWeekId={selectedWeekId}
           onSelectWeek={onSelectWeekId}
           ptRecords={ptRecords}
+          accounts={accounts}
           uiSettings={uiSettings}
           onSaveMember={onSaveMember}
           onDeleteMember={onDeleteMember}

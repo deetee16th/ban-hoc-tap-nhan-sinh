@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -50,6 +50,7 @@ export const GroupManagerSection: React.FC<GroupManagerSectionProps> = ({
   const [nameDrafts, setNameDrafts] = useState<Record<GroupId, string>>({});
   const [newGroupName, setNewGroupName] = useState('');
   const [deletingGroupId, setDeletingGroupId] = useState<GroupId | null>(null);
+  const focusedGroupIdRef = useRef<GroupId | null>(null);
 
   const isTeal = accent === 'teal';
   const primaryBtnClass = isTeal
@@ -89,15 +90,16 @@ export const GroupManagerSection: React.FC<GroupManagerSectionProps> = ({
     return map;
   }, [accounts]);
 
-  // Đồng bộ draft tên nhóm khi thêm/xóa hoặc nhận Realtime update
+  // Đồng bộ draft tên nhóm khi thêm/xóa, khôi phục mặc định hoặc nhận Realtime update
   useEffect(() => {
     setNameDrafts((prev) => {
       const next: Record<GroupId, string> = {};
       for (const gId of activeGroupIds) {
-        next[gId] =
-          prev[gId] !== undefined && prev[gId].trim().length > 0
-            ? prev[gId]
-            : getGroupDisplayName(gId, uiSettings.groupNames);
+        if (focusedGroupIdRef.current === gId && prev[gId] !== undefined) {
+          next[gId] = prev[gId];
+        } else {
+          next[gId] = getGroupDisplayName(gId, uiSettings.groupNames);
+        }
       }
       return next;
     });
@@ -277,6 +279,14 @@ export const GroupManagerSection: React.FC<GroupManagerSectionProps> = ({
                   id={`cfg-group-${groupId}`}
                   type="text"
                   value={draftName}
+                  onFocus={() => {
+                    focusedGroupIdRef.current = groupId;
+                  }}
+                  onBlur={() => {
+                    if (focusedGroupIdRef.current === groupId) {
+                      focusedGroupIdRef.current = null;
+                    }
+                  }}
                   onChange={(e) =>
                     setNameDrafts((prev) => ({
                       ...prev,
