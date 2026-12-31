@@ -83,11 +83,14 @@ export const PtDayKmCell: React.FC<PtDayKmCellProps> = React.memo(({
       timerRef.current = null;
     }
     const km = parseKmInput(rawValue);
+    // Khi xóa trắng ô KM -> tự trả môn về 'run' để gỡ màu xanh xe đạp
+    const effectiveSport: PtSportType =
+      rawValue.trim() === '' || km === 0 ? 'run' : sport;
     if (
       km !== lastCommittedRef.current.km ||
-      sport !== lastCommittedRef.current.sport
+      effectiveSport !== lastCommittedRef.current.sport
     ) {
-      const next: PtDayEntry = { km, sport };
+      const next: PtDayEntry = { km, sport: effectiveSport };
       lastCommittedRef.current = next;
       onCommit(next);
     }
@@ -119,7 +122,10 @@ export const PtDayKmCell: React.FC<PtDayKmCellProps> = React.memo(({
       timerRef.current = null;
     }
     const km = parseKmInput(draft);
-    const next: PtDayEntry = { km, sport: nextSport };
+    // Bấm lại vào Đạp xe khi đang ở Đạp xe -> gạt ngược về Chạy/Đi bộ
+    const resolvedSport: PtSportType =
+      nextSport === 'bike' && entry.sport === 'bike' ? 'run' : nextSport;
+    const next: PtDayEntry = { km, sport: resolvedSport };
     lastCommittedRef.current = next;
     onCommit(next);
   };

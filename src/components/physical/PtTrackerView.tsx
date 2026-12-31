@@ -33,6 +33,7 @@ import {
   PtDayKey,
   PtEvaluationStatus,
   PtNominationStatus,
+  PtRecordPatch,
   PtSportType,
   PtWeek,
   PtWeeklyRecord,
@@ -85,6 +86,7 @@ interface PtTrackerViewProps {
   onOpenPresentation: () => void;
   onOpenLogin: () => void;
   onSaveRecord: (record: PtWeeklyRecord) => Promise<void>;
+  onPatchRecord: (patch: PtRecordPatch) => Promise<void>;
   onNotify: (text: string, tone?: 'success' | 'info') => void;
 }
 
@@ -224,8 +226,10 @@ const QuickDayRowInput: React.FC<{
       timerRef.current = null;
     }
     const km = parseKmInput(val);
-    if (km !== lastRef.current.km || sport !== lastRef.current.sport) {
-      const next = { km, sport };
+    const effectiveSport: PtSportType =
+      val.trim() === '' || km === 0 ? 'run' : sport;
+    if (km !== lastRef.current.km || effectiveSport !== lastRef.current.sport) {
+      const next = { km, sport: effectiveSport };
       lastRef.current = next;
       onCommit(next);
     }
@@ -319,7 +323,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
   onClickGameshow,
   onOpenPresentation,
   onOpenLogin,
-  onSaveRecord,
+  onPatchRecord,
   onNotify,
 }) => {
   const isCommittee = canManagePt(authLevel);
@@ -493,10 +497,10 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
     [editableRowOrder]
   );
 
-  const persistQuietly = async (nextRecord: PtWeeklyRecord, errMsg: string) => {
+  const persistPatchQuietly = async (patch: PtRecordPatch, errMsg: string) => {
     setSaveState((prev) => ({ ...prev, status: 'saving' }));
     try {
-      await onSaveRecord(nextRecord);
+      await onPatchRecord(patch);
       setSaveState({ status: 'saved', timeLabel: getCurrentTimeHHmm() });
     } catch (err) {
       setSaveState((prev) => ({ ...prev, status: 'idle' }));
@@ -509,25 +513,42 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
     dayKey: PtDayKey,
     nextEntry: PtDayEntry
   ) => {
-    const nextRecord: PtWeeklyRecord = {
-      ...record,
-      dailyLogs: {
-        ...record.dailyLogs,
-        [dayKey]: nextEntry,
+    void persistPatchQuietly(
+      {
+        weekId: record.weekId,
+        memberId: record.memberId,
+        recordId: record.id,
+        patchDays: { [dayKey]: nextEntry },
       },
-    };
-    void persistQuietly(nextRecord, 'Không thể lưu số km.');
+      'Không thể lưu số km.'
+    );
   };
 
   const handleUpdateStatus = (
     record: PtWeeklyRecord,
     status: PtEvaluationStatus
   ) => {
-    void persistQuietly({ ...record, status }, 'Không thể lưu trạng thái.');
+    void persistPatchQuietly(
+      {
+        weekId: record.weekId,
+        memberId: record.memberId,
+        recordId: record.id,
+        status,
+      },
+      'Không thể lưu trạng thái.'
+    );
   };
 
   const handleUpdateNote = (record: PtWeeklyRecord, note: string) => {
-    void persistQuietly({ ...record, note }, 'Không thể lưu ghi chú.');
+    void persistPatchQuietly(
+      {
+        weekId: record.weekId,
+        memberId: record.memberId,
+        recordId: record.id,
+        note,
+      },
+      'Không thể lưu ghi chú.'
+    );
   };
 
   const handleUpdateNomination = async (
@@ -537,17 +558,18 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
   ) => {
     setSaveState((prev) => ({ ...prev, status: 'saving' }));
     try {
-      await onSaveRecord({
-        ...record,
+      await onPatchRecord({
+        weekId: record.weekId,
+        memberId: record.memberId,
+        recordId: record.id,
         nominationStatus,
-        isNominated: nominationStatus !== 'none',
       });
       setSaveState({ status: 'saved', timeLabel: getCurrentTimeHHmm() });
       const label =
         nominationStatus === 'approved'
           ? `Đã duyệt vinh danh ${memberName}`
           : nominationStatus === 'pending'
-            ? `Đã đề xuất vinh danh ${memberName}`
+            ? `Đã chuyển ${memberName} về chờ duyệt`
             : nominationStatus === 'rejected'
               ? `Đã chuyển ${memberName} sang chưa duyệt`
               : `Đã bỏ đề xuất ${memberName}`;
@@ -634,7 +656,7 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
             </span>
           )}
 
-          <div className="flex items-center justify-center gap-1">
+          <div className="flex flex-wrap items-center justify-center gap-1">
             {nomStatus !== 'approved' && (
               <button
                 type="button"
@@ -649,6 +671,22 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                 className="tap-compact flex-1 px-1.5 py-0.5 rounded-md bg-[#D97706] hover:bg-[#B45309] text-white font-bold text-[10px]"
               >
                 Duyệt
+              </button>
+            )}
+            {(nomStatus === 'approved' || nomStatus === 'rejected') && (
+              <button
+                type="button"
+                onClick={() =>
+                  void handleUpdateNomination(
+                    record,
+                    'pending',
+                    member.fullName
+                  )
+                }
+                title="Hoàn tác về Chờ duyệt (giữ nguyên đề xuất của nhóm)"
+                className="tap-compact flex-1 px-1.5 py-0.5 rounded-md bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 font-bold text-[10px]"
+              >
+                Chờ duyệt
               </button>
             )}
             {nomStatus !== 'rejected' && (
@@ -1767,14 +1805,46 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                           <div className="space-y-2 pt-1 min-w-0">
                             {rowEditable ? (
                               <div className="space-y-1.5 min-w-0">
-                                <span className="text-xs font-bold text-slate-600">
-                                  KQ Đánh Giá:
-                                </span>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-bold text-slate-600">
+                                    KQ Đánh Giá:
+                                  </span>
+                                  {row.record.status !== 'Chưa chấm' ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateStatus(
+                                          row.record,
+                                          'Chưa chấm'
+                                        )
+                                      }
+                                      className="tap-compact text-[11px] font-bold text-slate-500 hover:text-rose-700 inline-flex items-center gap-0.5"
+                                    >
+                                      <X className="w-3 h-3" />
+                                      <span>Gỡ đánh giá</span>
+                                    </button>
+                                  ) : (
+                                    <span className="text-[11px] font-semibold text-slate-400">
+                                      Chưa chấm
+                                    </span>
+                                  )}
+                                </div>
                                 <div className="grid grid-cols-3 gap-1.5 min-w-0">
                                   <button
                                     type="button"
+                                    aria-pressed={row.record.status === 'Đạt'}
+                                    title={
+                                      row.record.status === 'Đạt'
+                                        ? 'Bấm lại để gỡ về Chưa chấm'
+                                        : 'Đánh dấu Đạt'
+                                    }
                                     onClick={() =>
-                                      handleUpdateStatus(row.record, 'Đạt')
+                                      handleUpdateStatus(
+                                        row.record,
+                                        row.record.status === 'Đạt'
+                                          ? 'Chưa chấm'
+                                          : 'Đạt'
+                                      )
                                     }
                                     className={`tap-compact min-w-0 h-9 rounded-xl border text-xs font-bold truncate ${
                                       row.record.status === 'Đạt'
@@ -1786,10 +1856,20 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                                   </button>
                                   <button
                                     type="button"
+                                    aria-pressed={
+                                      row.record.status === 'Chưa đạt'
+                                    }
+                                    title={
+                                      row.record.status === 'Chưa đạt'
+                                        ? 'Bấm lại để gỡ về Chưa chấm'
+                                        : 'Đánh dấu Chưa đạt'
+                                    }
                                     onClick={() =>
                                       handleUpdateStatus(
                                         row.record,
-                                        'Chưa đạt'
+                                        row.record.status === 'Chưa đạt'
+                                          ? 'Chưa chấm'
+                                          : 'Chưa đạt'
                                       )
                                     }
                                     className={`tap-compact min-w-0 h-9 rounded-xl border text-xs font-bold truncate ${
@@ -1810,7 +1890,12 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                                         : ''
                                     }
                                     onChange={(e) => {
-                                      if (e.target.value) {
+                                      if (e.target.value === 'Chưa chấm') {
+                                        handleUpdateStatus(
+                                          row.record,
+                                          'Chưa chấm'
+                                        );
+                                      } else if (e.target.value) {
                                         handleUpdateStatus(
                                           row.record,
                                           e.target.value as PtEvaluationStatus
@@ -1831,6 +1916,13 @@ export const PtTrackerView: React.FC<PtTrackerViewProps> = ({
                                     <option value="Chấn thương">
                                       Chấn thương
                                     </option>
+                                    {(row.record.status === 'Xin phép' ||
+                                      row.record.status === 'Bệnh' ||
+                                      row.record.status === 'Chấn thương') && (
+                                      <option value="Chưa chấm">
+                                        — Bỏ chấm (Chưa chấm) —
+                                      </option>
+                                    )}
                                   </select>
                                 </div>
                               </div>

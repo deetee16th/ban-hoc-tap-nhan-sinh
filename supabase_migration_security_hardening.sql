@@ -222,6 +222,14 @@ ALTER TABLE public.group_notes DROP CONSTRAINT IF EXISTS group_notes_group_code_
 ALTER TABLE public.group_notes
   ADD CONSTRAINT group_notes_group_code_check CHECK (group_code ~ '^G[1-9][0-9]*$');
 
+-- Mở rộng trạng thái đánh giá Thể Chất: bổ sung 'Chưa chấm' làm mặc định & cho phép gỡ đánh giá khi bấm nhầm
+ALTER TABLE public.pt_weekly_records DROP CONSTRAINT IF EXISTS pt_weekly_records_status_check;
+ALTER TABLE public.pt_weekly_records
+  ADD CONSTRAINT pt_weekly_records_status_check
+  CHECK (status IN ('Chưa chấm', 'Đạt', 'Chưa đạt', 'Xin phép', 'Bệnh', 'Chấn thương'));
+ALTER TABLE public.pt_weekly_records
+  ALTER COLUMN status SET DEFAULT 'Chưa chấm';
+
 CREATE OR REPLACE FUNCTION public._sec_normalize_group_code(p_group_id INTEGER, p_username TEXT)
 RETURNS TEXT
 LANGUAGE plpgsql
@@ -809,7 +817,7 @@ BEGIN
         END,
         v_latest_pt_week_id,
         v_id,
-        'Chưa đạt',
+        'Chưa chấm',
         '',
         false,
         'none',
@@ -954,6 +962,7 @@ DECLARE
   v_item JSONB;
   v_member_id TEXT;
   v_member_group TEXT;
+  v_scope TEXT;
 BEGIN
   SELECT * INTO v_actor FROM public._sec_require_session(p_token);
   IF v_actor.role NOT IN ('admin', 'banhoctap', 'group') THEN
@@ -971,6 +980,11 @@ BEGIN
       IF v_member_group IS NULL OR v_member_group <> v_actor.group_code THEN
         RAISE EXCEPTION 'Tài khoản nhóm chỉ được chấm điểm cho thành viên thuộc nhóm phụ trách.';
       END IF;
+    END IF;
+
+    v_scope := lower(trim(COALESCE(v_item ->> 'scope', 'full')));
+    IF v_scope NOT IN ('morning', 'evening', 'full') THEN
+      v_scope := 'full';
     END IF;
 
     INSERT INTO public.daily_logs (
@@ -992,12 +1006,30 @@ BEGIN
     ON CONFLICT (log_date, member_id) DO UPDATE
     SET
       week_number = EXCLUDED.week_number,
-      attendance = EXCLUDED.attendance,
-      homework = EXCLUDED.homework,
-      camera = EXCLUDED.camera,
-      morning_note = EXCLUDED.morning_note,
-      homework_feedback = EXCLUDED.homework_feedback,
-      general_note = EXCLUDED.general_note;
+      attendance = CASE
+        WHEN v_scope IN ('morning', 'full') THEN EXCLUDED.attendance
+        ELSE public.daily_logs.attendance
+      END,
+      camera = CASE
+        WHEN v_scope IN ('morning', 'full') THEN EXCLUDED.camera
+        ELSE public.daily_logs.camera
+      END,
+      morning_note = CASE
+        WHEN v_scope IN ('morning', 'full') THEN EXCLUDED.morning_note
+        ELSE public.daily_logs.morning_note
+      END,
+      homework = CASE
+        WHEN v_scope IN ('evening', 'full') THEN EXCLUDED.homework
+        ELSE public.daily_logs.homework
+      END,
+      homework_feedback = CASE
+        WHEN v_scope IN ('evening', 'full') THEN EXCLUDED.homework_feedback
+        ELSE public.daily_logs.homework_feedback
+      END,
+      general_note = CASE
+        WHEN v_scope IN ('evening', 'full') THEN EXCLUDED.general_note
+        ELSE public.daily_logs.general_note
+      END;
   END LOOP;
 END;
 $$;
@@ -1140,7 +1172,7 @@ BEGIN
   RETURNING * INTO v_week;
 
   INSERT INTO public.pt_weekly_records (id, week_id, member_id, status, note, is_nominated, nomination_status, updated_by_role)
-  SELECT gen_random_uuid(), v_week.id, m.id, 'Chưa đạt', '', false, 'none', v_actor.role
+  SELECT gen_random_uuid(), v_week.id, m.id, 'Chưa chấm', '', false, 'none', v_actor.role
   FROM public.members m
   WHERE COALESCE(m.is_active, true) = true
   ON CONFLICT (week_id, member_id) DO NOTHING;
@@ -1223,7 +1255,7 @@ BEGIN
 
   WITH ins AS (
     INSERT INTO public.pt_weekly_records (id, week_id, member_id, status, note, is_nominated, nomination_status, updated_by_role)
-    SELECT gen_random_uuid(), p_week_id, m.id, 'Chưa đạt', '', false, 'none', v_actor.role
+    SELECT gen_random_uuid(), p_week_id, m.id, 'Chưa chấm', '', false, 'none', v_actor.role
     FROM public.members m
     WHERE COALESCE(m.is_active, true) = true
       AND NOT EXISTS (
@@ -1250,8 +1282,16 @@ DECLARE
   v_week_id UUID;
   v_member_id TEXT;
   v_member_group TEXT;
-  v_status TEXT;
-  v_existing RECORD;
+  v_nom_status TEXT;
+  v_eval_status TEXT;
+  v_is_partial BOOLEAN;
+  v_has_days BOOLEAN;
+  v_has_status BOOLEAN;
+  v_has_note BOOLEAN;
+  v_has_nomination BOOLEAN;
+  v_existing public.pt_weekly_records;
+  v_has_existing BOOLEAN := false;
+  v_initial_days JSONB;
   v_saved public.pt_weekly_records;
 BEGIN
   SELECT * INTO v_actor FROM public._sec_require_session(p_token);
@@ -1261,29 +1301,91 @@ BEGIN
 
   v_week_id := public._sec_safe_uuid(p_record ->> 'week_id');
   v_member_id := p_record ->> 'member_id';
-  v_status := lower(trim(COALESCE(p_record ->> 'nomination_status', 'none')));
-  IF v_status NOT IN ('none', 'pending', 'approved', 'rejected') THEN
-    v_status := 'none';
-  END IF;
 
   IF v_actor.role = 'group' THEN
     SELECT group_code INTO v_member_group FROM public.members WHERE id = v_member_id;
     IF v_member_group IS NULL OR v_member_group <> v_actor.group_code THEN
       RAISE EXCEPTION 'Tài khoản nhóm chỉ được sửa số liệu thể chất cho thành viên thuộc nhóm phụ trách.';
     END IF;
-
-    SELECT * INTO v_existing
-    FROM public.pt_weekly_records
-    WHERE week_id = v_week_id AND member_id = v_member_id;
-
-    IF FOUND AND v_existing.nomination_status IN ('approved', 'rejected') THEN
-      IF v_status <> v_existing.nomination_status THEN
-        RAISE EXCEPTION 'Không thể ghi đè trạng thái vinh danh đã được Ban Thể Chất đánh giá.';
-      END IF;
-    ELSIF v_status NOT IN ('none', 'pending') THEN
-      RAISE EXCEPTION 'Tài khoản nhóm chỉ được đề xuất (pending) hoặc bỏ đề xuất (none).';
-    END IF;
   END IF;
+
+  SELECT * INTO v_existing
+  FROM public.pt_weekly_records
+  WHERE week_id = v_week_id AND member_id = v_member_id
+  FOR UPDATE;
+  v_has_existing := FOUND;
+
+  v_is_partial := (lower(trim(COALESCE(p_record ->> 'patch_mode', 'full'))) = 'partial');
+  v_has_days := (NOT v_is_partial) OR (p_record ? 'patch_days' AND jsonb_typeof(p_record -> 'patch_days') = 'object');
+  v_has_status := (NOT v_is_partial) OR COALESCE((p_record ->> 'has_status')::BOOLEAN, false);
+  v_has_note := (NOT v_is_partial) OR COALESCE((p_record ->> 'has_note')::BOOLEAN, false);
+  v_has_nomination := (NOT v_is_partial) OR COALESCE((p_record ->> 'has_nomination')::BOOLEAN, false);
+
+  IF v_has_nomination THEN
+    v_nom_status := lower(trim(COALESCE(p_record ->> 'nomination_status', 'none')));
+    IF v_nom_status NOT IN ('none', 'pending', 'approved', 'rejected') THEN
+      v_nom_status := 'none';
+    END IF;
+
+    IF v_actor.role = 'group' THEN
+      IF v_has_existing AND v_existing.nomination_status IN ('approved', 'rejected') THEN
+        IF v_nom_status <> v_existing.nomination_status THEN
+          RAISE EXCEPTION 'Không thể ghi đè trạng thái vinh danh đã được Ban Thể Chất đánh giá.';
+        END IF;
+      ELSIF v_nom_status NOT IN ('none', 'pending') THEN
+        RAISE EXCEPTION 'Tài khoản nhóm chỉ được đề xuất (pending) hoặc bỏ đề xuất (none).';
+      END IF;
+    END IF;
+  ELSE
+    v_nom_status := CASE WHEN v_has_existing THEN COALESCE(v_existing.nomination_status, 'none') ELSE 'none' END;
+  END IF;
+
+  IF v_has_status THEN
+    v_eval_status := trim(COALESCE(p_record ->> 'status', 'Chưa chấm'));
+    IF v_eval_status NOT IN ('Chưa chấm', 'Đạt', 'Chưa đạt', 'Xin phép', 'Bệnh', 'Chấn thương') THEN
+      v_eval_status := 'Chưa chấm';
+    END IF;
+  ELSE
+    v_eval_status := CASE WHEN v_has_existing THEN COALESCE(v_existing.status, 'Chưa chấm') ELSE 'Chưa chấm' END;
+  END IF;
+
+  IF v_has_existing THEN
+    UPDATE public.pt_weekly_records
+    SET
+      daily_logs = CASE
+        WHEN NOT v_is_partial THEN COALESCE(p_record -> 'daily_logs', '{}'::JSONB)
+        WHEN v_has_days THEN COALESCE(public.pt_weekly_records.daily_logs, '{}'::JSONB) || COALESCE(p_record -> 'patch_days', '{}'::JSONB)
+        ELSE public.pt_weekly_records.daily_logs
+      END,
+      status = CASE
+        WHEN v_has_status THEN v_eval_status
+        ELSE public.pt_weekly_records.status
+      END,
+      note = CASE
+        WHEN v_has_note THEN COALESCE(p_record ->> 'note', '')
+        ELSE public.pt_weekly_records.note
+      END,
+      is_nominated = CASE
+        WHEN v_has_nomination THEN (v_nom_status <> 'none')
+        ELSE public.pt_weekly_records.is_nominated
+      END,
+      nomination_status = CASE
+        WHEN v_has_nomination THEN v_nom_status
+        ELSE public.pt_weekly_records.nomination_status
+      END,
+      updated_by_role = v_actor.role,
+      updated_at = NOW()
+    WHERE week_id = v_week_id AND member_id = v_member_id
+    RETURNING * INTO v_saved;
+
+    RETURN to_jsonb(v_saved);
+  END IF;
+
+  v_initial_days := CASE
+    WHEN NOT v_is_partial THEN COALESCE(p_record -> 'daily_logs', '{}'::JSONB)
+    WHEN v_has_days THEN COALESCE(p_record -> 'patch_days', '{}'::JSONB)
+    ELSE '{}'::JSONB
+  END;
 
   INSERT INTO public.pt_weekly_records (
     id, week_id, member_id, daily_logs, status, note, is_nominated, nomination_status, updated_by_role, updated_at
@@ -1292,23 +1394,14 @@ BEGIN
     public._sec_safe_uuid(p_record ->> 'id'),
     v_week_id,
     v_member_id,
-    COALESCE(p_record -> 'daily_logs', '{}'::JSONB),
-    COALESCE(NULLIF(p_record ->> 'status', ''), 'Chưa đạt'),
-    COALESCE(p_record ->> 'note', ''),
-    (v_status <> 'none'),
-    v_status,
+    v_initial_days,
+    v_eval_status,
+    CASE WHEN v_has_note THEN COALESCE(p_record ->> 'note', '') ELSE '' END,
+    (v_nom_status <> 'none'),
+    v_nom_status,
     v_actor.role,
     NOW()
   )
-  ON CONFLICT (week_id, member_id) DO UPDATE
-  SET
-    daily_logs = EXCLUDED.daily_logs,
-    status = EXCLUDED.status,
-    note = EXCLUDED.note,
-    is_nominated = EXCLUDED.is_nominated,
-    nomination_status = EXCLUDED.nomination_status,
-    updated_by_role = v_actor.role,
-    updated_at = NOW()
   RETURNING * INTO v_saved;
 
   RETURN to_jsonb(v_saved);

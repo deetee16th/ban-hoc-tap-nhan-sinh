@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCheck, Lock, Moon, Sparkles, Sun } from 'lucide-react';
+import { CheckCheck, Lock, Moon, RotateCcw, Sparkles, Sun } from 'lucide-react';
 import {
   CheckInSessionMode,
   DailyLog,
+  DailyLogWriteScope,
   getGroupDisplayName,
   getGroupGridColsClass,
   getGroupIds,
@@ -37,8 +38,8 @@ interface DailyCheckInProps {
   lockedGroup: GroupId | null;
   currentAccount: UserAccount | null;
   groupNames: Record<GroupId, string>;
-  onUpsertLog: (log: DailyLog) => void;
-  onUpsertLogsBatch: (logs: DailyLog[]) => void;
+  onUpsertLog: (log: DailyLog, scope?: DailyLogWriteScope) => void;
+  onUpsertLogsBatch: (logs: DailyLog[], scope?: DailyLogWriteScope) => void;
   onNotify: (text: string, tone?: 'success' | 'info') => void;
 }
 
@@ -89,6 +90,13 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
 
   const [sessionMode, setSessionMode] =
     useState<CheckInSessionMode>('morning');
+  const [bulkUndoState, setBulkUndoState] = useState<{
+    date: string;
+    group: GroupId;
+    mode: CheckInSessionMode;
+    snapshot: DailyLog[];
+  } | null>(null);
+  const [confirmClearSession, setConfirmClearSession] = useState(false);
   const [selectedGroup, setSelectedGroup] = useState<GroupId>(
     resolvedLockedGroup ?? activeGroupIds[0] ?? 'G1'
   );
@@ -221,9 +229,31 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
     }).length;
   }, [eligibleGroupMembers, dateLogByMember]);
 
+  useEffect(() => {
+    setConfirmClearSession(false);
+  }, [sessionMode, activeGroup, selectedDate]);
+
   // Thao tác hàng loạt Sáng: chỉ cập nhật attendance + camera, GIỮ NGUYÊN homework & các ghi chú
   const handleMarkGroupMorningPerfect = () => {
     if (!selectedDate || eligibleGroupMembers.length === 0) return;
+
+    const prevSnapshot: DailyLog[] = eligibleGroupMembers.map((member) => {
+      const existing = dateLogByMember.get(member.id);
+      return existing
+        ? { ...existing }
+        : {
+            id: `log-${selectedDate}-${member.id}`,
+            date: selectedDate,
+            weekNumber: selectedWeek,
+            memberId: member.id,
+            attendance: 'Chưa chấm',
+            camera: 'Chưa chấm',
+            homework: 'Chưa chấm',
+            morningNote: '',
+            homeworkFeedback: '',
+            generalNote: '',
+          };
+    });
 
     const batch: DailyLog[] = eligibleGroupMembers.map((member) => {
       const existing = dateLogByMember.get(member.id);
@@ -241,7 +271,14 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
       };
     });
 
-    onUpsertLogsBatch(batch);
+    setBulkUndoState({
+      date: selectedDate,
+      group: activeGroup,
+      mode: 'morning',
+      snapshot: prevSnapshot,
+    });
+    setConfirmClearSession(false);
+    onUpsertLogsBatch(batch, 'morning');
     onNotify(
       `Đã điểm danh sáng ${getGroupDisplayName(activeGroup, groupNames)} (${eligibleGroupMembers.length} học viên): Đúng giờ & Mở cam.`
     );
@@ -250,6 +287,24 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
   // Thao tác hàng loạt Tối: chỉ cập nhật homework, GIỮ NGUYÊN attendance/camera & các ghi chú
   const handleMarkGroupEveningPerfect = () => {
     if (!selectedDate || eligibleGroupMembers.length === 0) return;
+
+    const prevSnapshot: DailyLog[] = eligibleGroupMembers.map((member) => {
+      const existing = dateLogByMember.get(member.id);
+      return existing
+        ? { ...existing }
+        : {
+            id: `log-${selectedDate}-${member.id}`,
+            date: selectedDate,
+            weekNumber: selectedWeek,
+            memberId: member.id,
+            attendance: 'Chưa chấm',
+            camera: 'Chưa chấm',
+            homework: 'Chưa chấm',
+            morningNote: '',
+            homeworkFeedback: '',
+            generalNote: '',
+          };
+    });
 
     const batch: DailyLog[] = eligibleGroupMembers.map((member) => {
       const existing = dateLogByMember.get(member.id);
@@ -267,11 +322,101 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
       };
     });
 
-    onUpsertLogsBatch(batch);
+    setBulkUndoState({
+      date: selectedDate,
+      group: activeGroup,
+      mode: 'evening',
+      snapshot: prevSnapshot,
+    });
+    setConfirmClearSession(false);
+    onUpsertLogsBatch(batch, 'evening');
     onNotify(
       `Đã chấm bài tối ${getGroupDisplayName(activeGroup, groupNames)} (${eligibleGroupMembers.length} học viên): Nộp bài Đúng hạn.`
     );
   };
+
+  const handleUndoBulkAction = () => {
+    if (!bulkUndoState) return;
+    onUpsertLogsBatch(bulkUndoState.snapshot, bulkUndoState.mode);
+    setBulkUndoState(null);
+    onNotify('Đã hoàn tác thao tác chấm cả nhóm về trạng thái trước đó.', 'info');
+  };
+
+  const handleClearGroupSession = () => {
+    if (!selectedDate || eligibleGroupMembers.length === 0) return;
+    if (!confirmClearSession) {
+      setConfirmClearSession(true);
+      return;
+    }
+
+    const prevSnapshot: DailyLog[] = eligibleGroupMembers.map((member) => {
+      const existing = dateLogByMember.get(member.id);
+      return existing
+        ? { ...existing }
+        : {
+            id: `log-${selectedDate}-${member.id}`,
+            date: selectedDate,
+            weekNumber: selectedWeek,
+            memberId: member.id,
+            attendance: 'Chưa chấm',
+            camera: 'Chưa chấm',
+            homework: 'Chưa chấm',
+            morningNote: '',
+            homeworkFeedback: '',
+            generalNote: '',
+          };
+    });
+
+    const clearedBatch: DailyLog[] = eligibleGroupMembers.map((member) => {
+      const existing = dateLogByMember.get(member.id);
+      if (sessionMode === 'morning') {
+        return {
+          id: existing?.id ?? `log-${selectedDate}-${member.id}`,
+          date: selectedDate,
+          weekNumber: selectedWeek,
+          memberId: member.id,
+          attendance: 'Chưa chấm',
+          camera: 'Chưa chấm',
+          morningNote: '',
+          homework: existing?.homework ?? 'Chưa chấm',
+          homeworkFeedback: existing?.homeworkFeedback ?? '',
+          generalNote: existing?.generalNote ?? '',
+        };
+      }
+      return {
+        id: existing?.id ?? `log-${selectedDate}-${member.id}`,
+        date: selectedDate,
+        weekNumber: selectedWeek,
+        memberId: member.id,
+        attendance: existing?.attendance ?? 'Chưa chấm',
+        camera: existing?.camera ?? 'Chưa chấm',
+        morningNote: existing?.morningNote ?? '',
+        homework: 'Chưa chấm',
+        homeworkFeedback: existing?.homeworkFeedback ?? '',
+        generalNote: existing?.generalNote ?? '',
+      };
+    });
+
+    setBulkUndoState({
+      date: selectedDate,
+      group: activeGroup,
+      mode: sessionMode,
+      snapshot: prevSnapshot,
+    });
+    setConfirmClearSession(false);
+    onUpsertLogsBatch(clearedBatch, sessionMode);
+    onNotify(
+      `Đã bỏ chấm ca ${sessionMode === 'morning' ? 'sáng' : 'tối'} của ${getGroupDisplayName(activeGroup, groupNames)}. Bạn có thể bấm "Hoàn tác" nếu cần.`,
+      'info'
+    );
+  };
+
+  const canUndoBulkHere = Boolean(
+    bulkUndoState &&
+      bulkUndoState.date === selectedDate &&
+      bulkUndoState.group === activeGroup &&
+      bulkUndoState.mode === sessionMode
+  );
 
   const activeGroupName = getGroupDisplayName(activeGroup, groupNames);
 
@@ -293,7 +438,7 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
           </div>
 
           <span className="inline-flex items-center self-start sm:self-center px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-semibold">
-            Tự động lưu tức thì
+            Tự động lưu • Bấm lại nút đang chọn để gỡ
           </span>
         </div>
 
@@ -555,6 +700,47 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
             </div>
 
             <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 shrink-0">
+              {canUndoBulkHere && (
+                <button
+                  type="button"
+                  onClick={handleUndoBulkAction}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-bold text-sm transition-colors"
+                >
+                  <RotateCcw className="w-4 h-4 shrink-0" />
+                  <span>Hoàn tác vừa chấm</span>
+                </button>
+              )}
+
+              {activeGroupStat.done > 0 && (
+                <div className="inline-flex items-stretch gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleClearGroupSession}
+                    className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border font-bold text-sm transition-colors ${
+                      confirmClearSession
+                        ? 'bg-rose-600 hover:bg-rose-700 border-rose-600 text-white'
+                        : 'bg-surface hover:bg-rose-50 border-slate-200 hover:border-rose-200 text-slate-600 hover:text-rose-700'
+                    }`}
+                  >
+                    <RotateCcw className="w-4 h-4 shrink-0" />
+                    <span>
+                      {confirmClearSession
+                        ? 'Xác nhận bỏ chấm ca này'
+                        : 'Bỏ chấm ca này'}
+                    </span>
+                  </button>
+                  {confirmClearSession && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearSession(false)}
+                      className="px-3 py-2.5 rounded-xl border border-slate-300 bg-surface text-slate-700 font-bold text-xs"
+                    >
+                      Hủy
+                    </button>
+                  )}
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={

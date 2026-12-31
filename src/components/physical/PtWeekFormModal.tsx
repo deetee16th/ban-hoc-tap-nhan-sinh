@@ -319,7 +319,7 @@ export const PtWeekFormModal: React.FC<PtWeekFormModalProps> = ({
                     (r) =>
                       r.totalKm > 0 ||
                       r.nominationStatus !== 'none' ||
-                      r.status !== 'Chưa đạt' ||
+                      (r.status !== 'Chưa đạt' && r.status !== 'Chưa chấm') ||
                       r.note.trim().length > 0
                   ).length;
 

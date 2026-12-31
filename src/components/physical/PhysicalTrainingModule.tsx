@@ -3,6 +3,7 @@ import {
   AuthLevel,
   GroupId,
   Member,
+  PtRecordPatch,
   PtSubTabId,
   PtWeek,
   PtWeeklyRecord,
@@ -52,6 +53,7 @@ interface PhysicalTrainingModuleProps {
   onDeletePtWeek: (weekId: string) => Promise<void>;
   onSyncMembersToWeek: (weekId: string) => Promise<number>;
   onSavePtRecord: (record: PtWeeklyRecord) => Promise<void>;
+  onPatchPtRecord: (patch: PtRecordPatch) => Promise<void>;
   onDeletePtRecord: (weekId: string, memberId: string) => Promise<void>;
   onSavePtSystemSettings: (input: {
     cohortName: string;
@@ -87,6 +89,7 @@ export const PhysicalTrainingModule: React.FC<PhysicalTrainingModuleProps> = ({
   onDeletePtWeek,
   onSyncMembersToWeek,
   onSavePtRecord,
+  onPatchPtRecord,
   onDeletePtRecord,
   onSavePtSystemSettings,
   onSaveUiSettings,
@@ -165,6 +168,7 @@ export const PhysicalTrainingModule: React.FC<PhysicalTrainingModuleProps> = ({
           onOpenPresentation={onOpenPresentation}
           onOpenLogin={onOpenLogin}
           onSaveRecord={onSavePtRecord}
+          onPatchRecord={onPatchPtRecord}
           onNotify={onNotify}
         />
       )}
@@ -183,6 +187,7 @@ export const PhysicalTrainingModule: React.FC<PhysicalTrainingModuleProps> = ({
           onSaveMember={onSaveMember}
           onDeleteMember={onDeleteMember}
           onSavePtRecord={onSavePtRecord}
+          onPatchPtRecord={onPatchPtRecord}
           onDeleteRecordFromWeek={onDeletePtRecord}
           onOpenCreateWeek={() =>
             setWeekModalState({

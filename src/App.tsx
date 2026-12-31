@@ -16,6 +16,7 @@ import {
   AppModule,
   ClassBackupSnapshot,
   DailyLog,
+  DailyLogWriteScope,
   getGroupIds,
   GroupId,
   GroupPresentationNoteMap,
@@ -24,6 +25,7 @@ import {
   Member,
   normalizeAccountRole,
   PtNominationStatus,
+  PtRecordPatch,
   PtSubTabId,
   PtWeek,
   PtWeeklyRecord,
@@ -526,15 +528,21 @@ export function App() {
   };
 
   // Ban Học Tập handlers (bọc useCallback ổn định tham chiếu để React.memo chỉ render đúng 1 dòng vừa bấm!)
-  const handleUpsertLog = useCallback((nextLog: DailyLog) => {
-    const updatedLogs = dataService.upsertLog(nextLog);
-    setLogs(updatedLogs);
-  }, []);
+  const handleUpsertLog = useCallback(
+    (nextLog: DailyLog, scope: DailyLogWriteScope = 'full') => {
+      const updatedLogs = dataService.upsertLog(nextLog, scope);
+      setLogs(updatedLogs);
+    },
+    []
+  );
 
-  const handleUpsertLogsBatch = useCallback((batch: DailyLog[]) => {
-    const updatedLogs = dataService.upsertLogsBatch(batch);
-    setLogs(updatedLogs);
-  }, []);
+  const handleUpsertLogsBatch = useCallback(
+    (batch: DailyLog[], scope: DailyLogWriteScope = 'full') => {
+      const updatedLogs = dataService.upsertLogsBatch(batch, scope);
+      setLogs(updatedLogs);
+    },
+    []
+  );
 
   const handleSaveMember = useCallback((member: Member) => {
     const updatedMembers = dataService.saveMember(member);
@@ -669,6 +677,18 @@ export function App() {
     const next = await dataService.upsertPtWeeklyRecord(record, authLevel);
     setPtRecords(next);
   };
+
+  const handlePatchPtRecord = useCallback(
+    async (patch: PtRecordPatch) => {
+      const next = await dataService.patchPtWeeklyRecord(
+        patch,
+        authLevel,
+        setPtRecords
+      );
+      setPtRecords(next);
+    },
+    [authLevel]
+  );
 
   const handleDeletePtRecord = async (weekId: string, memberId: string) => {
     const next = await dataService.deletePtWeeklyRecord(weekId, memberId);
@@ -974,6 +994,7 @@ export function App() {
             onDeletePtWeek={handleDeletePtWeek}
             onSyncMembersToWeek={handleSyncMembersToPtWeek}
             onSavePtRecord={handleSavePtRecord}
+            onPatchPtRecord={handlePatchPtRecord}
             onDeletePtRecord={handleDeletePtRecord}
             onSavePtSystemSettings={handleSavePtSystemSettings}
             onSaveUiSettings={handleSaveUiSettings}

@@ -220,6 +220,8 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
 
 export type CheckInSessionMode = 'morning' | 'evening';
 
+export type DailyLogWriteScope = 'morning' | 'evening' | 'full';
+
 export type FinalGoal = '' | '5km' | '10km' | '15km' | '21km';
 
 export const FINAL_GOAL_OPTIONS: FinalGoal[] = [
@@ -434,6 +436,7 @@ export interface PtDayEntry {
 export type PtDailyLogs = Record<PtDayKey, PtDayEntry>;
 
 export type PtEvaluationStatus =
+  | 'Chưa chấm'
   | 'Đạt'
   | 'Chưa đạt'
   | 'Xin phép'
@@ -441,6 +444,7 @@ export type PtEvaluationStatus =
   | 'Chấn thương';
 
 export const PT_STATUS_OPTIONS: PtEvaluationStatus[] = [
+  'Chưa chấm',
   'Đạt',
   'Chưa đạt',
   'Xin phép',
@@ -449,6 +453,16 @@ export const PT_STATUS_OPTIONS: PtEvaluationStatus[] = [
 ];
 
 export type PtNominationStatus = 'none' | 'pending' | 'approved' | 'rejected';
+
+export interface PtRecordPatch {
+  weekId: string;
+  memberId: string;
+  recordId?: string;
+  patchDays?: Partial<Record<PtDayKey, PtDayEntry>>;
+  status?: PtEvaluationStatus;
+  note?: string;
+  nominationStatus?: PtNominationStatus;
+}
 
 export interface LearningHonorRecord {
   id: string;

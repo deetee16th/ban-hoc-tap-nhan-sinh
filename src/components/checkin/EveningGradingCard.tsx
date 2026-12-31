@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { RotateCcw } from 'lucide-react';
 import {
   DailyLog,
+  DailyLogWriteScope,
   HOMEWORK_OPTIONS,
   HomeworkButtonOption,
   Member,
@@ -13,7 +15,7 @@ interface EveningGradingCardProps {
   log: DailyLog | undefined;
   date: string;
   weekNumber: number;
-  onChangeLog: (nextLog: DailyLog) => void;
+  onChangeLog: (nextLog: DailyLog, scope?: DailyLogWriteScope) => void;
 }
 
 const HOMEWORK_ACTIVE_STYLE: Record<HomeworkButtonOption, string> = {
@@ -137,11 +139,14 @@ export const EveningGradingCard: React.FC<EveningGradingCardProps> = React.memo(
       nextFeedback !== currentRef.current.homeworkFeedback ||
       nextGeneral !== currentRef.current.generalNote
     ) {
-      onChangeLogRef.current({
-        ...currentRef.current,
-        homeworkFeedback: nextFeedback,
-        generalNote: nextGeneral,
-      });
+      onChangeLogRef.current(
+        {
+          ...currentRef.current,
+          homeworkFeedback: nextFeedback,
+          generalNote: nextGeneral,
+        },
+        'evening'
+      );
     }
   };
 
@@ -158,12 +163,37 @@ export const EveningGradingCard: React.FC<EveningGradingCardProps> = React.memo(
       window.clearTimeout(generalTimerRef.current);
       generalTimerRef.current = null;
     }
-    onChangeLog({
-      ...current,
-      homeworkFeedback: feedbackDraft,
-      generalNote: generalNoteDraft,
-      homework,
-    });
+    // Bấm lại vào nút đang chọn -> gỡ về 'Chưa chấm'
+    const nextHomework = current.homework === homework ? 'Chưa chấm' : homework;
+    onChangeLog(
+      {
+        ...current,
+        homeworkFeedback: feedbackDraft,
+        generalNote: generalNoteDraft,
+        homework: nextHomework,
+      },
+      'evening'
+    );
+  };
+
+  const handleResetEveningHomework = () => {
+    if (feedbackTimerRef.current) {
+      window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+    if (generalTimerRef.current) {
+      window.clearTimeout(generalTimerRef.current);
+      generalTimerRef.current = null;
+    }
+    onChangeLog(
+      {
+        ...current,
+        homeworkFeedback: feedbackDraft,
+        generalNote: generalNoteDraft,
+        homework: 'Chưa chấm',
+      },
+      'evening'
+    );
   };
 
   const handleFeedbackChange = (homeworkFeedback: string) => {
@@ -238,14 +268,28 @@ export const EveningGradingCard: React.FC<EveningGradingCardProps> = React.memo(
             <span className="inline-flex items-center px-3 py-1 rounded-full bg-slate-100 text-slate-600 text-xs font-semibold">
               Chưa chấm bài
             </span>
-          ) : eveningPerfect ? (
-            <span className="inline-flex items-center px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold">
-              Đúng hạn
-            </span>
           ) : (
-            <span className="inline-flex items-center px-3 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-xs font-bold">
-              Cần lưu ý
-            </span>
+            <div className="inline-flex items-center gap-1.5">
+              {eveningPerfect ? (
+                <span className="inline-flex items-center px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold">
+                  Đúng hạn
+                </span>
+              ) : (
+                <span className="inline-flex items-center px-3 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-xs font-bold">
+                  Cần lưu ý
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleResetEveningHomework}
+                title="Bỏ chấm bài tập (đưa về Chưa chấm)"
+                aria-label={`Bỏ chấm bài tập ${member.fullName}`}
+                className="tap-compact h-7 px-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-200 text-slate-500 hover:text-rose-700 text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
+              >
+                <RotateCcw className="w-3 h-3" strokeWidth={2} />
+                <span>Bỏ chấm</span>
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -272,6 +316,12 @@ export const EveningGradingCard: React.FC<EveningGradingCardProps> = React.memo(
                   key={hwOption}
                   type="button"
                   onClick={() => handleHomeworkSelect(hwOption)}
+                  aria-pressed={active}
+                  title={
+                    active
+                      ? `Bấm lại để gỡ "${hwOption}" về Chưa chấm`
+                      : `Chọn "${hwOption}"`
+                  }
                   className={`min-h-[40px] px-3.5 py-2 rounded-xl text-sm font-bold border transition-colors ${
                     active
                       ? HOMEWORK_ACTIVE_STYLE[hwOption]

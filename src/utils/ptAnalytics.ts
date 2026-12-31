@@ -268,6 +268,7 @@ export function formatUpdatedTimestampVN(iso?: string): string {
 export function normalizePtStatus(raw: unknown): PtEvaluationStatus {
   const val = String(raw ?? '').trim();
   if (
+    val === 'Chưa chấm' ||
     val === 'Đạt' ||
     val === 'Chưa đạt' ||
     val === 'Xin phép' ||
@@ -276,7 +277,7 @@ export function normalizePtStatus(raw: unknown): PtEvaluationStatus {
   ) {
     return val;
   }
-  return 'Chưa đạt';
+  return 'Chưa chấm';
 }
 
 export function normalizePtNominationStatus(

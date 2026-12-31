@@ -16,6 +16,7 @@ import {
   CameraStatus,
   ClassBackupSnapshot,
   DailyLog,
+  DailyLogWriteScope,
   DEFAULT_UI_SETTINGS,
   FINAL_GOAL_OPTIONS,
   FinalGoal,
@@ -33,6 +34,7 @@ import {
   normalizeGroupId,
   normalizeNumericGroupId,
   PtNominationStatus,
+  PtRecordPatch,
   PtWeek,
   PtWeeklyRecord,
   sortGroupIds,
@@ -98,8 +100,11 @@ export interface ILearningDataService {
   saveWeek(week: WeekConfig): WeekConfig[];
   deleteWeek(weekNumber: number): Promise<LearningDataset>;
   getLogs(): DailyLog[];
-  upsertLog(log: DailyLog): DailyLog[];
-  upsertLogsBatch(logsToUpsert: DailyLog[]): DailyLog[];
+  upsertLog(log: DailyLog, scope?: DailyLogWriteScope): DailyLog[];
+  upsertLogsBatch(
+    logsToUpsert: DailyLog[],
+    scope?: DailyLogWriteScope
+  ): DailyLog[];
   getAccounts(): UserAccount[];
   authenticate(username: string, password: string): Promise<UserAccount | null>;
   logout(): Promise<void>;
@@ -168,6 +173,11 @@ export interface ILearningDataService {
   upsertPtWeeklyRecord(
     record: PtWeeklyRecord,
     actorRole: AuthLevel
+  ): Promise<PtWeeklyRecord[]>;
+  patchPtWeeklyRecord(
+    patch: PtRecordPatch,
+    actorRole: AuthLevel,
+    onOptimistic?: (records: PtWeeklyRecord[]) => void
   ): Promise<PtWeeklyRecord[]>;
   deletePtWeeklyRecord(
     weekId: string,
@@ -274,6 +284,7 @@ interface DailyLogRow {
   morning_note: string;
   homework_feedback: string;
   general_note: string;
+  scope?: DailyLogWriteScope;
 }
 
 interface AppSettingsRow {
@@ -814,17 +825,191 @@ function isValidBackupObject(raw: unknown): raw is ClassBackupSnapshot {
   );
 }
 
+export interface ScopedDailyLogPatch {
+  log: DailyLog;
+  scope: DailyLogWriteScope;
+  seq: number;
+}
+
+export function combineLogScopes(
+  a: DailyLogWriteScope,
+  b: DailyLogWriteScope
+): DailyLogWriteScope {
+  if (a === 'full' || b === 'full' || a !== b) return 'full';
+  return a;
+}
+
+export function applyLogScopeMerge(
+  base: DailyLog | undefined,
+  incoming: DailyLog,
+  scope: DailyLogWriteScope
+): DailyLog {
+  const id =
+    incoming.id || base?.id || `log-${incoming.date}-${incoming.memberId}`;
+  const includeMorning = scope === 'morning' || scope === 'full';
+  const includeEvening = scope === 'evening' || scope === 'full';
+
+  return {
+    id,
+    date: incoming.date,
+    weekNumber: incoming.weekNumber,
+    memberId: incoming.memberId,
+    attendance: includeMorning
+      ? incoming.attendance
+      : (base?.attendance ?? 'Chưa chấm'),
+    camera: includeMorning ? incoming.camera : (base?.camera ?? 'Chưa chấm'),
+    morningNote: includeMorning
+      ? (incoming.morningNote ?? '')
+      : (base?.morningNote ?? ''),
+    homework: includeEvening
+      ? incoming.homework
+      : (base?.homework ?? 'Chưa chấm'),
+    homeworkFeedback: includeEvening
+      ? (incoming.homeworkFeedback ?? '')
+      : (base?.homeworkFeedback ?? ''),
+    generalNote: includeEvening
+      ? (incoming.generalNote ?? '')
+      : (base?.generalNote ?? ''),
+  };
+}
+
+function areDailyLogsEqual(a: DailyLog, b: DailyLog): boolean {
+  return (
+    a.date === b.date &&
+    a.weekNumber === b.weekNumber &&
+    a.memberId === b.memberId &&
+    a.attendance === b.attendance &&
+    a.camera === b.camera &&
+    (a.morningNote ?? '') === (b.morningNote ?? '') &&
+    a.homework === b.homework &&
+    (a.homeworkFeedback ?? '') === (b.homeworkFeedback ?? '') &&
+    (a.generalNote ?? '') === (b.generalNote ?? '')
+  );
+}
+
+export function mergePtRecordPatches(
+  existing: PtRecordPatch,
+  next: PtRecordPatch
+): PtRecordPatch {
+  const mergedDays =
+    existing.patchDays || next.patchDays
+      ? {
+          ...(existing.patchDays ?? {}),
+          ...(next.patchDays ?? {}),
+        }
+      : undefined;
+
+  return {
+    weekId: next.weekId,
+    memberId: next.memberId,
+    recordId: next.recordId ?? existing.recordId,
+    ...(mergedDays ? { patchDays: mergedDays } : {}),
+    ...(next.status !== undefined
+      ? { status: next.status }
+      : existing.status !== undefined
+        ? { status: existing.status }
+        : {}),
+    ...(next.note !== undefined
+      ? { note: next.note }
+      : existing.note !== undefined
+        ? { note: existing.note }
+        : {}),
+    ...(next.nominationStatus !== undefined
+      ? { nominationStatus: next.nominationStatus }
+      : existing.nominationStatus !== undefined
+        ? { nominationStatus: existing.nominationStatus }
+        : {}),
+  };
+}
+
+export function applyPtRecordPatch(
+  base: PtWeeklyRecord | undefined,
+  patch: PtRecordPatch,
+  fallbackId?: string
+): PtWeeklyRecord {
+  const baseLogs = normalizePtDailyLogs(base?.dailyLogs);
+  const dailyLogs = patch.patchDays
+    ? normalizePtDailyLogs({ ...baseLogs, ...patch.patchDays })
+    : baseLogs;
+  const bd = computePtKmBreakdown(dailyLogs);
+  const nominationStatus =
+    patch.nominationStatus !== undefined
+      ? normalizePtNominationStatus(
+          patch.nominationStatus,
+          patch.nominationStatus !== 'none'
+        )
+      : normalizePtNominationStatus(
+          base?.nominationStatus,
+          base?.isNominated
+        );
+
+  return {
+    id: base?.id || patch.recordId || fallbackId || generateUuid(),
+    weekId: patch.weekId,
+    memberId: patch.memberId,
+    dailyLogs,
+    totalKm: bd.totalKm,
+    status:
+      patch.status !== undefined
+        ? normalizePtStatus(patch.status)
+        : normalizePtStatus(base?.status),
+    note: patch.note !== undefined ? patch.note : (base?.note ?? ''),
+    isNominated: nominationStatus !== 'none',
+    nominationStatus,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function arePtRecordsEqual(a: PtWeeklyRecord, b: PtWeeklyRecord): boolean {
+  if (
+    a.weekId !== b.weekId ||
+    a.memberId !== b.memberId ||
+    a.totalKm !== b.totalKm ||
+    a.status !== b.status ||
+    (a.note ?? '') !== (b.note ?? '') ||
+    a.isNominated !== b.isNominated ||
+    a.nominationStatus !== b.nominationStatus
+  ) {
+    return false;
+  }
+  const dayKeys = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'] as const;
+  for (const k of dayKeys) {
+    if (
+      a.dailyLogs[k].km !== b.dailyLogs[k].km ||
+      a.dailyLogs[k].sport !== b.dailyLogs[k].sport
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areLearningHonorsEqual(
+  a: LearningHonorRecord,
+  b: LearningHonorRecord
+): boolean {
+  return (
+    a.weekNumber === b.weekNumber &&
+    a.memberId === b.memberId &&
+    a.isNominated === b.isNominated &&
+    a.nominationStatus === b.nominationStatus &&
+    (a.reason ?? '') === (b.reason ?? '')
+  );
+}
+
 /**
- * Triển khai Hybrid DataService (Bảo mật Phương án A):
+ * Triển khai Hybrid DataService (Bảo mật Phương án A + Đồng bộ đa người dùng):
  * - Sử dụng Bcrypt + Session Token SHA-256 trên Supabase (không lưu mật khẩu gốc ở localStorage).
- * - Khi có cấu hình Supabase: mọi thao tác Ghi/Xóa đi qua hàm RPC `sec_*` kiểm tra quyền cứng tại Postgres.
+ * - Gộp nguyên tử theo ca/trường (`scope` cho `daily_logs`, `patch_mode = 'partial'` cho `pt_weekly_records`)
+ *   và bảo vệ các bản ghi `inFlight` xuyên suốt vòng đời request để 3–4 cán sự cùng nhập không ghi đè nhau.
  * - Khi chưa cấu hình biến môi trường: tự động fallback về localStorage để chạy thử an toàn.
  */
 export class HybridLearningDataService implements ILearningDataService {
   private logsCache: DailyLog[] | null = null;
   private logsIndexByKey: Map<string, number> | null = null;
   private logsStorageTimer: number | null = null;
-  private pendingLogUpserts = new Map<string, DailyLog>();
+  private pendingLogPatches = new Map<string, ScopedDailyLogPatch>();
+  private inFlightLogPatches = new Map<string, ScopedDailyLogPatch>();
   private logNetworkFlushTimer: number | null = null;
   private recentLocalLogTs = new Map<string, number>();
   private recentLocalPtTs = new Map<string, number>();
@@ -838,6 +1023,18 @@ export class HybridLearningDataService implements ILearningDataService {
   private inFlightPtStarterRecords = new Map<
     string,
     { seq: number; record: PtWeeklyRecord }
+  >();
+  private inFlightPtPatches = new Map<
+    string,
+    { seq: number; patch: PtRecordPatch }
+  >();
+  private inFlightHonorSaves = new Map<
+    string,
+    { seq: number; honor: LearningHonorRecord }
+  >();
+  private inFlightGroupNoteSaves = new Map<
+    string,
+    { seq: number; content: string }
   >();
   private inFlightWeekSaves = new Map<
     number,
@@ -863,18 +1060,21 @@ export class HybridLearningDataService implements ILearningDataService {
           this.logsStorageTimer = null;
           writeStorageValue(STORAGE_KEYS.LOGS, this.logsCache);
         }
-        if (supabase && this.pendingLogUpserts.size > 0) {
+        if (supabase && this.pendingLogPatches.size > 0) {
           if (this.logNetworkFlushTimer !== null) {
             window.clearTimeout(this.logNetworkFlushTimer);
             this.logNetworkFlushTimer = null;
           }
           const token = this.requireSessionToken();
-          const batch = Array.from(this.pendingLogUpserts.values());
-          this.pendingLogUpserts.clear();
+          const batch = Array.from(this.pendingLogPatches.values());
+          this.pendingLogPatches.clear();
           if (token) {
             void supabase.rpc('sec_upsert_daily_logs', {
               p_token: token,
-              p_logs: batch.map(mapLogToRow),
+              p_logs: batch.map((item) => ({
+                ...mapLogToRow(item.log),
+                scope: item.scope,
+              })),
             });
           }
         }
@@ -911,22 +1111,49 @@ export class HybridLearningDataService implements ILearningDataService {
     };
   }
 
+  private applyScopedPatchesToLog(
+    key: string,
+    baseLog: DailyLog
+  ): DailyLog {
+    let result = baseLog;
+    const inFlight = this.inFlightLogPatches.get(key);
+    if (inFlight) {
+      result = applyLogScopeMerge(result, inFlight.log, inFlight.scope);
+    }
+    const pending = this.pendingLogPatches.get(key);
+    if (pending) {
+      result = applyLogScopeMerge(result, pending.log, pending.scope);
+    }
+    return result;
+  }
+
   private overlayPendingLogs(remoteLogs: DailyLog[]): DailyLog[] {
-    if (this.pendingLogUpserts.size === 0) return remoteLogs;
+    if (
+      this.inFlightLogPatches.size === 0 &&
+      this.pendingLogPatches.size === 0
+    ) {
+      return remoteLogs;
+    }
     const merged = [...remoteLogs];
     const indexByKey = new Map<string, number>();
     for (let i = 0; i < merged.length; i++) {
       indexByKey.set(`${merged[i].date}::${merged[i].memberId}`, i);
     }
-    for (const [key, pending] of this.pendingLogUpserts.entries()) {
-      const idx = indexByKey.get(key);
-      if (idx !== undefined) {
-        merged[idx] = pending;
-      } else {
-        indexByKey.set(key, merged.length);
-        merged.push(pending);
+
+    const applyMap = (map: Map<string, ScopedDailyLogPatch>) => {
+      for (const [key, entry] of map.entries()) {
+        const idx = indexByKey.get(key);
+        if (idx !== undefined) {
+          merged[idx] = applyLogScopeMerge(merged[idx], entry.log, entry.scope);
+        } else {
+          indexByKey.set(key, merged.length);
+          merged.push(applyLogScopeMerge(undefined, entry.log, entry.scope));
+        }
       }
-    }
+    };
+
+    applyMap(this.inFlightLogPatches);
+    applyMap(this.pendingLogPatches);
     return merged;
   }
 
@@ -948,39 +1175,82 @@ export class HybridLearningDataService implements ILearningDataService {
     }
     this.logNetworkFlushTimer = window.setTimeout(() => {
       this.logNetworkFlushTimer = null;
-      if (!supabase || this.pendingLogUpserts.size === 0) return;
+      if (!supabase || this.pendingLogPatches.size === 0) return;
 
-      const batch = Array.from(this.pendingLogUpserts.values());
-      this.pendingLogUpserts.clear();
+      const entries = Array.from(this.pendingLogPatches.entries());
+      this.pendingLogPatches.clear();
       const now = Date.now();
-      for (const item of batch) {
-        this.recentLocalLogTs.set(`${item.date}::${item.memberId}`, now);
+      for (const [key, entry] of entries) {
+        this.recentLocalLogTs.set(key, now);
+        const existingInFlight = this.inFlightLogPatches.get(key);
+        if (existingInFlight) {
+          this.inFlightLogPatches.set(key, {
+            log: applyLogScopeMerge(
+              existingInFlight.log,
+              entry.log,
+              entry.scope
+            ),
+            scope: combineLogScopes(existingInFlight.scope, entry.scope),
+            seq: entry.seq,
+          });
+        } else {
+          this.inFlightLogPatches.set(key, entry);
+        }
       }
 
       const token = this.requireSessionToken();
       if (!token) {
+        for (const [key, entry] of entries) {
+          if (this.inFlightLogPatches.get(key)?.seq === entry.seq) {
+            this.inFlightLogPatches.delete(key);
+          }
+        }
         this.emitRemoteError(
           'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại để lưu nhật ký điểm danh.'
         );
         return;
       }
 
+      const clearBatchInFlight = () => {
+        for (const [key, entry] of entries) {
+          const cur = this.inFlightLogPatches.get(key);
+          if (cur && cur.seq <= entry.seq) {
+            this.inFlightLogPatches.delete(key);
+          }
+        }
+      };
+
       void supabase
         .rpc('sec_upsert_daily_logs', {
           p_token: token,
-          p_logs: batch.map(mapLogToRow),
+          p_logs: entries.map(([, entry]) => ({
+            ...mapLogToRow(entry.log),
+            scope: entry.scope,
+          })),
         })
-        .then(({ error }) => {
-          if (error) {
-            console.warn(
-              '[Supabase] Lỗi lưu nhật ký điểm danh:',
-              error.message
-            );
+        .then(
+          ({ error }) => {
+            clearBatchInFlight();
+            if (error) {
+              console.warn(
+                '[Supabase] Lỗi lưu nhật ký điểm danh:',
+                error.message
+              );
+              this.emitRemoteError(
+                `Không thể lưu nhật ký điểm danh lên máy chủ: ${error.message}`
+              );
+            }
+          },
+          (err: unknown) => {
+            clearBatchInFlight();
+            const message =
+              err instanceof Error ? err.message : 'Lỗi kết nối máy chủ.';
+            console.warn('[Supabase] Lỗi lưu nhật ký điểm danh:', message);
             this.emitRemoteError(
-              `Không thể lưu nhật ký điểm danh lên máy chủ: ${error.message}`
+              `Không thể lưu nhật ký điểm danh lên máy chủ: ${message}`
             );
           }
-        });
+        );
     }, 220);
   }
 
@@ -1205,6 +1475,11 @@ export class HybridLearningDataService implements ILearningDataService {
           groupNotes[key] = row.content ?? '';
         }
       }
+      if (this.inFlightGroupNoteSaves.size > 0) {
+        for (const [key, entry] of this.inFlightGroupNoteSaves.entries()) {
+          groupNotes[key] = entry.content;
+        }
+      }
 
       const ptWeeks =
         !ptWeeksRes.error && Array.isArray(ptWeeksRes.data)
@@ -1235,13 +1510,56 @@ export class HybridLearningDataService implements ILearningDataService {
           }
         }
       }
+      if (this.inFlightPtPatches.size > 0) {
+        const ptIdxMap = new Map<string, number>();
+        for (let i = 0; i < ptRecords.length; i++) {
+          ptIdxMap.set(`${ptRecords[i].weekId}::${ptRecords[i].memberId}`, i);
+        }
+        for (const [key, entry] of this.inFlightPtPatches.entries()) {
+          if (this.inFlightMemberDeletes.has(entry.patch.memberId)) continue;
+          const idx = ptIdxMap.get(key);
+          if (idx !== undefined) {
+            ptRecords[idx] = applyPtRecordPatch(ptRecords[idx], entry.patch);
+          } else {
+            ptIdxMap.set(key, ptRecords.length);
+            ptRecords = [
+              ...ptRecords,
+              applyPtRecordPatch(undefined, entry.patch),
+            ];
+          }
+        }
+      }
 
-      const learningHonors =
+      let learningHonors =
         !learningHonorsRes.error && Array.isArray(learningHonorsRes.data)
           ? (learningHonorsRes.data as LearningHonorRow[]).map(
               mapRowToLearningHonor
             )
           : this.getLearningHonors();
+      if (this.inFlightMemberDeletes.size > 0) {
+        learningHonors = learningHonors.filter(
+          (h) => !this.inFlightMemberDeletes.has(h.memberId)
+        );
+      }
+      if (this.inFlightHonorSaves.size > 0) {
+        const honorIdxMap = new Map<string, number>();
+        for (let i = 0; i < learningHonors.length; i++) {
+          honorIdxMap.set(
+            `${learningHonors[i].weekNumber}::${learningHonors[i].memberId}`,
+            i
+          );
+        }
+        for (const [key, entry] of this.inFlightHonorSaves.entries()) {
+          if (this.inFlightMemberDeletes.has(entry.honor.memberId)) continue;
+          const idx = honorIdxMap.get(key);
+          if (idx !== undefined) {
+            learningHonors[idx] = entry.honor;
+          } else {
+            honorIdxMap.set(key, learningHonors.length);
+            learningHonors = [...learningHonors, entry.honor];
+          }
+        }
+      }
 
       // Cập nhật cache localStorage theo đúng dữ liệu thật từ Supabase
       writeStorageValue(STORAGE_KEYS.MEMBERS, members);
@@ -1359,27 +1677,29 @@ export class HybridLearningDataService implements ILearningDataService {
           ) {
             const row = payload.new as DailyLogRow;
             if (row.log_date && row.member_id) {
-              const key = `${row.log_date}::${row.member_id}`;
-              // Bỏ qua tiếng vọng Realtime của chính thao tác vừa bấm trên máy này để không giật/nháy nút
+              const key = `${String(row.log_date).slice(0, 10)}::${row.member_id}`;
+              if (this.inFlightMemberDeletes.has(row.member_id)) return;
+              // Gộp trường đang chờ lưu/đang bay của máy này lên dữ liệu Realtime từ người khác
+              const merged = this.applyScopedPatchesToLog(
+                key,
+                mapRowToLog(row)
+              );
+              const { logs, indexMap } = this.ensureLogsCache();
+              const existingIdx = indexMap.get(key);
               if (
-                this.pendingLogUpserts.has(key) ||
-                Date.now() - (this.recentLocalLogTs.get(key) ?? 0) < 2000
+                existingIdx !== undefined &&
+                areDailyLogsEqual(logs[existingIdx], merged)
               ) {
                 return;
               }
-              // Gộp trực tiếp 1 dòng từ máy cán sự khác trong O(1) thay vì tải lại cả 9 bảng
-              const incoming = mapRowToLog(row);
-              const { logs, indexMap } = this.ensureLogsCache();
               const nextLogs = [...logs];
-              const existingIdx = indexMap.get(key);
               if (existingIdx !== undefined) {
-                nextLogs[existingIdx] = incoming;
-                this.logsCache = nextLogs;
+                nextLogs[existingIdx] = merged;
               } else {
                 indexMap.set(key, nextLogs.length);
-                nextLogs.push(incoming);
-                this.logsCache = nextLogs;
+                nextLogs.push(merged);
               }
+              this.logsCache = nextLogs;
               this.schedulePersistLogs(nextLogs);
               onUpdate(this.loadAll());
               return;
@@ -1451,10 +1771,34 @@ export class HybridLearningDataService implements ILearningDataService {
           ) {
             const row = payload.new as PtWeeklyRecordRow;
             if (row.week_id && row.member_id) {
-              const key = `${row.week_id}::${row.member_id}`;
-              if (Date.now() - (this.recentLocalPtTs.get(key) ?? 0) < 2000) {
+              if (this.inFlightMemberDeletes.has(row.member_id)) return;
+              const key = `${String(row.week_id)}::${String(row.member_id)}`;
+              let incoming = mapRowToPtRecord(row);
+              const inFlight = this.inFlightPtPatches.get(key);
+              if (inFlight) {
+                incoming = applyPtRecordPatch(incoming, inFlight.patch);
+              }
+              const current = this.getPtRecords();
+              const existingIdx = current.findIndex(
+                (r) =>
+                  r.weekId === incoming.weekId &&
+                  r.memberId === incoming.memberId
+              );
+              if (
+                existingIdx >= 0 &&
+                arePtRecordsEqual(current[existingIdx], incoming)
+              ) {
                 return;
               }
+              const nextRecords = [...current];
+              if (existingIdx >= 0) {
+                nextRecords[existingIdx] = incoming;
+              } else {
+                nextRecords.push(incoming);
+              }
+              writeStorageValue(STORAGE_KEYS.PT_RECORDS, nextRecords);
+              onUpdate(this.loadAll());
+              return;
             }
           }
           triggerRefresh();
@@ -1463,7 +1807,46 @@ export class HybridLearningDataService implements ILearningDataService {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'learning_honors' },
-        triggerRefresh
+        (payload) => {
+          if (
+            (payload.eventType === 'INSERT' ||
+              payload.eventType === 'UPDATE') &&
+            payload.new &&
+            typeof payload.new === 'object'
+          ) {
+            const row = payload.new as LearningHonorRow;
+            if (row.week_number && row.member_id) {
+              if (this.inFlightMemberDeletes.has(row.member_id)) return;
+              const key = `${Number(row.week_number)}::${String(row.member_id)}`;
+              const inFlight = this.inFlightHonorSaves.get(key);
+              const incoming = inFlight
+                ? inFlight.honor
+                : mapRowToLearningHonor(row);
+              const current = this.getLearningHonors();
+              const existingIdx = current.findIndex(
+                (h) =>
+                  h.weekNumber === incoming.weekNumber &&
+                  h.memberId === incoming.memberId
+              );
+              if (
+                existingIdx >= 0 &&
+                areLearningHonorsEqual(current[existingIdx], incoming)
+              ) {
+                return;
+              }
+              const nextHonors = [...current];
+              if (existingIdx >= 0) {
+                nextHonors[existingIdx] = incoming;
+              } else {
+                nextHonors.push(incoming);
+              }
+              writeStorageValue(STORAGE_KEYS.LEARNING_HONORS, nextHonors);
+              onUpdate(this.loadAll());
+              return;
+            }
+          }
+          triggerRefresh();
+        }
       )
       .subscribe();
 
@@ -1551,7 +1934,7 @@ export class HybridLearningDataService implements ILearningDataService {
             memberId: normalizedMember.id,
             dailyLogs: createEmptyPtDailyLogs(),
             totalKm: 0,
-            status: 'Chưa đạt',
+            status: 'Chưa chấm',
             note: '',
             isNominated: false,
             nominationStatus: 'none',
@@ -1656,9 +2039,24 @@ export class HybridLearningDataService implements ILearningDataService {
 
     writeStorageValue(STORAGE_KEYS.MEMBERS, nextMembers);
     this.setLogsCache(nextLogs);
-    for (const key of Array.from(this.pendingLogUpserts.keys())) {
+    for (const key of Array.from(this.pendingLogPatches.keys())) {
       if (key.endsWith(`::${memberId}`)) {
-        this.pendingLogUpserts.delete(key);
+        this.pendingLogPatches.delete(key);
+      }
+    }
+    for (const key of Array.from(this.inFlightLogPatches.keys())) {
+      if (key.endsWith(`::${memberId}`)) {
+        this.inFlightLogPatches.delete(key);
+      }
+    }
+    for (const key of Array.from(this.inFlightPtPatches.keys())) {
+      if (key.endsWith(`::${memberId}`)) {
+        this.inFlightPtPatches.delete(key);
+      }
+    }
+    for (const key of Array.from(this.inFlightHonorSaves.keys())) {
+      if (key.endsWith(`::${memberId}`)) {
+        this.inFlightHonorSaves.delete(key);
       }
     }
     writeStorageValue(STORAGE_KEYS.LOGS, nextLogs);
@@ -1769,14 +2167,14 @@ export class HybridLearningDataService implements ILearningDataService {
         this.setLogsCache(realignedLogs);
         this.schedulePersistLogs(realignedLogs);
       }
-      for (const [k, pending] of this.pendingLogUpserts.entries()) {
+      for (const [k, entry] of this.pendingLogPatches.entries()) {
         if (
-          dateSet.has(pending.date) &&
-          pending.weekNumber !== normalized.weekNumber
+          dateSet.has(entry.log.date) &&
+          entry.log.weekNumber !== normalized.weekNumber
         ) {
-          this.pendingLogUpserts.set(k, {
-            ...pending,
-            weekNumber: normalized.weekNumber,
+          this.pendingLogPatches.set(k, {
+            ...entry,
+            log: { ...entry.log, weekNumber: normalized.weekNumber },
           });
         }
       }
@@ -1867,20 +2265,34 @@ export class HybridLearningDataService implements ILearningDataService {
 
     writeStorageValue(STORAGE_KEYS.WEEKS, nextWeeks);
 
-    for (const [key, pending] of Array.from(this.pendingLogUpserts.entries())) {
-      const rightfulOwner = remainingOwnerByDate.get(pending.date);
-      if (rightfulOwner !== undefined) {
-        if (pending.weekNumber === weekNumber) {
-          this.pendingLogUpserts.set(key, {
-            ...pending,
-            weekNumber: rightfulOwner,
-          });
+    const cleanupLogPatchMap = (map: Map<string, ScopedDailyLogPatch>) => {
+      for (const [key, entry] of Array.from(map.entries())) {
+        const rightfulOwner = remainingOwnerByDate.get(entry.log.date);
+        if (rightfulOwner !== undefined) {
+          if (entry.log.weekNumber === weekNumber) {
+            map.set(key, {
+              ...entry,
+              log: { ...entry.log, weekNumber: rightfulOwner },
+            });
+          }
+        } else if (
+          entry.log.weekNumber === weekNumber ||
+          exclusiveDeletedDateSet.has(entry.log.date)
+        ) {
+          map.delete(key);
         }
-      } else if (
-        pending.weekNumber === weekNumber ||
-        exclusiveDeletedDateSet.has(pending.date)
-      ) {
-        this.pendingLogUpserts.delete(key);
+      }
+    };
+    cleanupLogPatchMap(this.pendingLogPatches);
+    cleanupLogPatchMap(this.inFlightLogPatches);
+    for (const key of Array.from(this.inFlightHonorSaves.keys())) {
+      if (key.startsWith(`${weekNumber}::`)) {
+        this.inFlightHonorSaves.delete(key);
+      }
+    }
+    for (const key of Array.from(this.inFlightGroupNoteSaves.keys())) {
+      if (key.startsWith(`${weekNumber}::`)) {
+        this.inFlightGroupNoteSaves.delete(key);
       }
     }
 
@@ -1938,11 +2350,14 @@ export class HybridLearningDataService implements ILearningDataService {
     return this.ensureLogsCache().logs;
   }
 
-  upsertLog(log: DailyLog): DailyLog[] {
-    return this.upsertLogsBatch([log]);
+  upsertLog(log: DailyLog, scope: DailyLogWriteScope = 'full'): DailyLog[] {
+    return this.upsertLogsBatch([log], scope);
   }
 
-  upsertLogsBatch(logsToUpsert: DailyLog[]): DailyLog[] {
+  upsertLogsBatch(
+    logsToUpsert: DailyLog[],
+    scope: DailyLogWriteScope = 'full'
+  ): DailyLog[] {
     if (logsToUpsert.length === 0) {
       return this.getLogs();
     }
@@ -1953,24 +2368,34 @@ export class HybridLearningDataService implements ILearningDataService {
 
     for (const incoming of logsToUpsert) {
       const key = `${incoming.date}::${incoming.memberId}`;
-      const normalizedId =
-        incoming.id || `log-${incoming.date}-${incoming.memberId}`;
-      const record: DailyLog = {
-        ...incoming,
-        id: normalizedId,
-      };
-
       const existingIdx = indexMap.get(key);
+      const base = existingIdx !== undefined ? next[existingIdx] : undefined;
+      const merged = applyLogScopeMerge(base, incoming, scope);
+
       if (existingIdx !== undefined) {
-        next[existingIdx] = record;
+        next[existingIdx] = merged;
       } else {
         indexMap.set(key, next.length);
-        next.push(record);
+        next.push(merged);
       }
 
       this.recentLocalLogTs.set(key, now);
       if (supabase) {
-        this.pendingLogUpserts.set(key, record);
+        const seq = ++this.mutationSeq;
+        const prevPending = this.pendingLogPatches.get(key);
+        if (prevPending) {
+          this.pendingLogPatches.set(key, {
+            log: applyLogScopeMerge(prevPending.log, incoming, scope),
+            scope: combineLogScopes(prevPending.scope, scope),
+            seq,
+          });
+        } else {
+          this.pendingLogPatches.set(key, {
+            log: merged,
+            scope,
+            seq,
+          });
+        }
       }
     }
 
@@ -2701,6 +3126,14 @@ export class HybridLearningDataService implements ILearningDataService {
           'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại để lưu ghi chú trình bày nhóm.'
         );
       } else {
+        const seq = ++this.mutationSeq;
+        this.inFlightGroupNoteSaves.set(key, { seq, content: note });
+        const clearNoteInFlight = () => {
+          const cur = this.inFlightGroupNoteSaves.get(key);
+          if (cur && cur.seq === seq) {
+            this.inFlightGroupNoteSaves.delete(key);
+          }
+        };
         void supabase
           .rpc('sec_save_group_note', {
             p_token: token,
@@ -2708,14 +3141,32 @@ export class HybridLearningDataService implements ILearningDataService {
             p_group_code: group,
             p_content: note,
           })
-          .then(({ error }) => {
-            if (error) {
-              console.warn('[Supabase] Lỗi lưu ghi chú trình bày nhóm:', error.message);
+          .then(
+            ({ error }) => {
+              clearNoteInFlight();
+              if (error) {
+                console.warn(
+                  '[Supabase] Lỗi lưu ghi chú trình bày nhóm:',
+                  error.message
+                );
+                this.emitRemoteError(
+                  `Không thể lưu ghi chú trình bày nhóm lên máy chủ: ${error.message}`
+                );
+              }
+            },
+            (err: unknown) => {
+              clearNoteInFlight();
+              const message =
+                err instanceof Error ? err.message : 'Lỗi kết nối máy chủ.';
+              console.warn(
+                '[Supabase] Lỗi lưu ghi chú trình bày nhóm:',
+                message
+              );
               this.emitRemoteError(
-                `Không thể lưu ghi chú trình bày nhóm lên máy chủ: ${error.message}`
+                `Không thể lưu ghi chú trình bày nhóm lên máy chủ: ${message}`
               );
             }
-          });
+          );
       }
     }
 
@@ -2839,7 +3290,7 @@ export class HybridLearningDataService implements ILearningDataService {
       memberId: member.id,
       dailyLogs: createEmptyPtDailyLogs(),
       totalKm: 0,
-      status: 'Chưa đạt',
+      status: 'Chưa chấm',
       note: '',
       isNominated: false,
       nominationStatus: 'none',
@@ -2969,7 +3420,7 @@ export class HybridLearningDataService implements ILearningDataService {
       memberId: member.id,
       dailyLogs: createEmptyPtDailyLogs(),
       totalKm: 0,
-      status: 'Chưa đạt',
+      status: 'Chưa chấm',
       note: '',
       isNominated: false,
       nominationStatus: 'none',
@@ -2984,10 +3435,126 @@ export class HybridLearningDataService implements ILearningDataService {
     };
   }
 
+  async patchPtWeeklyRecord(
+    patch: PtRecordPatch,
+    actorRole: AuthLevel,
+    onOptimistic?: (records: PtWeeklyRecord[]) => void
+  ): Promise<PtWeeklyRecord[]> {
+    const key = `${patch.weekId}::${patch.memberId}`;
+    const current = this.getPtRecords();
+    const existingIdx = current.findIndex(
+      (r) => r.weekId === patch.weekId && r.memberId === patch.memberId
+    );
+    const existing = existingIdx >= 0 ? current[existingIdx] : undefined;
+    const optimisticRecord = applyPtRecordPatch(existing, patch);
+    const optimistic =
+      existingIdx >= 0
+        ? current.map((r, i) => (i === existingIdx ? optimisticRecord : r))
+        : [...current, optimisticRecord];
+
+    writeStorageValue(STORAGE_KEYS.PT_RECORDS, optimistic);
+    onOptimistic?.(optimistic);
+    this.recentLocalPtTs.set(key, Date.now());
+
+    if (!supabase) {
+      return optimistic;
+    }
+
+    const token = this.requireSessionToken();
+    if (!token) {
+      throw new Error('Vui lòng đăng nhập lại để cập nhật số liệu thể chất.');
+    }
+
+    const seq = ++this.mutationSeq;
+    const prevInFlight = this.inFlightPtPatches.get(key);
+    this.inFlightPtPatches.set(key, {
+      seq,
+      patch: prevInFlight ? mergePtRecordPatches(prevInFlight.patch, patch) : patch,
+    });
+
+    const rpcPayload: Record<string, unknown> = {
+      id: optimisticRecord.id,
+      week_id: patch.weekId,
+      member_id: patch.memberId,
+      patch_mode: 'partial',
+      has_status: patch.status !== undefined,
+      has_note: patch.note !== undefined,
+      has_nomination: patch.nominationStatus !== undefined,
+      updated_by_role: actorRole,
+      updated_at: optimisticRecord.updatedAt,
+    };
+
+    if (patch.patchDays && Object.keys(patch.patchDays).length > 0) {
+      rpcPayload.patch_days = patch.patchDays;
+    }
+    if (patch.status !== undefined) {
+      rpcPayload.status = normalizePtStatus(patch.status);
+    }
+    if (patch.note !== undefined) {
+      rpcPayload.note = patch.note;
+    }
+    if (patch.nominationStatus !== undefined) {
+      const nom = normalizePtNominationStatus(
+        patch.nominationStatus,
+        patch.nominationStatus !== 'none'
+      );
+      rpcPayload.nomination_status = nom;
+      rpcPayload.is_nominated = nom !== 'none';
+    }
+
+    try {
+      const { data, error } = await supabase.rpc(
+        'sec_upsert_pt_weekly_record',
+        {
+          p_token: token,
+          p_record: rpcPayload,
+        }
+      );
+
+      if (error) {
+        console.warn('[Supabase] Lỗi lưu bản ghi Thể Chất:', error.message);
+        throw new Error(error.message);
+      }
+
+      const curInFlight = this.inFlightPtPatches.get(key);
+      if (curInFlight && curInFlight.seq === seq) {
+        this.inFlightPtPatches.delete(key);
+      }
+
+      if (data) {
+        let persisted = mapRowToPtRecord(data as PtWeeklyRecordRow);
+        const newerInFlight = this.inFlightPtPatches.get(key);
+        if (newerInFlight && newerInFlight.seq > seq) {
+          persisted = applyPtRecordPatch(persisted, newerInFlight.patch);
+        }
+        // Luôn đọc lại danh sách MỚI NHẤT sau await để không ghi đè thao tác của chính mình hoặc Realtime của người khác
+        const latest = this.getPtRecords();
+        const latestIdx = latest.findIndex(
+          (r) => r.weekId === persisted.weekId && r.memberId === persisted.memberId
+        );
+        const synced =
+          latestIdx >= 0
+            ? latest.map((r, i) => (i === latestIdx ? persisted : r))
+            : [...latest, persisted];
+        writeStorageValue(STORAGE_KEYS.PT_RECORDS, synced);
+        return synced;
+      }
+
+      return this.getPtRecords();
+    } catch (err) {
+      const curInFlight = this.inFlightPtPatches.get(key);
+      if (curInFlight && curInFlight.seq === seq) {
+        this.inFlightPtPatches.delete(key);
+      }
+      throw err;
+    }
+  }
+
   async upsertPtWeeklyRecord(
     record: PtWeeklyRecord,
     actorRole: AuthLevel
   ): Promise<PtWeeklyRecord[]> {
+    const key = `${record.weekId}::${record.memberId}`;
     const dailyLogs = normalizePtDailyLogs(record.dailyLogs);
     const bd = computePtKmBreakdown(dailyLogs);
     const nominationStatus = normalizePtNominationStatus(
@@ -3022,38 +3589,70 @@ export class HybridLearningDataService implements ILearningDataService {
       : [...current, normalized];
 
     writeStorageValue(STORAGE_KEYS.PT_RECORDS, optimistic);
-    this.recentLocalPtTs.set(
-      `${normalized.weekId}::${normalized.memberId}`,
-      Date.now()
-    );
+    this.recentLocalPtTs.set(key, Date.now());
 
     if (supabase) {
       const token = this.requireSessionToken();
       if (!token) {
         throw new Error('Vui lòng đăng nhập lại để cập nhật số liệu thể chất.');
       }
-      const { data, error } = await supabase.rpc(
-        'sec_upsert_pt_weekly_record',
-        {
-          p_token: token,
-          p_record: mapPtRecordToRow(normalized, actorRole),
-        }
-      );
 
-      if (error) {
-        console.warn('[Supabase] Lỗi lưu bản ghi Thể Chất:', error.message);
-        throw new Error(error.message);
-      }
+      const seq = ++this.mutationSeq;
+      const fullPatch: PtRecordPatch = {
+        weekId: normalized.weekId,
+        memberId: normalized.memberId,
+        recordId: normalized.id,
+        patchDays: normalized.dailyLogs,
+        status: normalized.status,
+        note: normalized.note,
+        nominationStatus: normalized.nominationStatus,
+      };
+      this.inFlightPtPatches.set(key, { seq, patch: fullPatch });
 
-      if (data) {
-        const persisted = mapRowToPtRecord(data as PtWeeklyRecordRow);
-        const synced = optimistic.map((r) =>
-          r.weekId === persisted.weekId && r.memberId === persisted.memberId
-            ? persisted
-            : r
+      try {
+        const { data, error } = await supabase.rpc(
+          'sec_upsert_pt_weekly_record',
+          {
+            p_token: token,
+            p_record: mapPtRecordToRow(normalized, actorRole),
+          }
         );
-        writeStorageValue(STORAGE_KEYS.PT_RECORDS, synced);
-        return synced;
+
+        if (error) {
+          console.warn('[Supabase] Lỗi lưu bản ghi Thể Chất:', error.message);
+          throw new Error(error.message);
+        }
+
+        const curInFlight = this.inFlightPtPatches.get(key);
+        if (curInFlight && curInFlight.seq === seq) {
+          this.inFlightPtPatches.delete(key);
+        }
+
+        if (data) {
+          let persisted = mapRowToPtRecord(data as PtWeeklyRecordRow);
+          const newerInFlight = this.inFlightPtPatches.get(key);
+          if (newerInFlight && newerInFlight.seq > seq) {
+            persisted = applyPtRecordPatch(persisted, newerInFlight.patch);
+          }
+          const latest = this.getPtRecords();
+          const latestIdx = latest.findIndex(
+            (r) =>
+              r.weekId === persisted.weekId && r.memberId === persisted.memberId
+          );
+          const synced =
+            latestIdx >= 0
+              ? latest.map((r, i) => (i === latestIdx ? persisted : r))
+              : [...latest, persisted];
+          writeStorageValue(STORAGE_KEYS.PT_RECORDS, synced);
+          return synced;
+        }
+        return this.getPtRecords();
+      } catch (err) {
+        const curInFlight = this.inFlightPtPatches.get(key);
+        if (curInFlight && curInFlight.seq === seq) {
+          this.inFlightPtPatches.delete(key);
+        }
+        throw err;
       }
     }
 
@@ -3156,35 +3755,62 @@ export class HybridLearningDataService implements ILearningDataService {
       if (!token) {
         throw new Error('Vui lòng đăng nhập lại để cập nhật vinh danh học tập.');
       }
-      const { data, error } = await supabase.rpc('sec_upsert_learning_honor', {
-        p_token: token,
-        p_record: {
-          id: record.id,
-          week_number: record.weekNumber,
-          member_id: record.memberId,
-          is_nominated: record.isNominated,
-          nomination_status: record.nominationStatus,
-          reason: record.reason,
-          updated_by_role: actorRole,
-          updated_at: record.updatedAt,
-        },
-      });
+      const key = `${record.weekNumber}::${record.memberId}`;
+      const seq = ++this.mutationSeq;
+      this.inFlightHonorSaves.set(key, { seq, honor: record });
 
-      if (error) {
-        console.warn('[Supabase] Lỗi lưu vinh danh học tập:', error.message);
-        throw new Error(error.message);
-      }
+      try {
+        const { data, error } = await supabase.rpc('sec_upsert_learning_honor', {
+          p_token: token,
+          p_record: {
+            id: record.id,
+            week_number: record.weekNumber,
+            member_id: record.memberId,
+            is_nominated: record.isNominated,
+            nomination_status: record.nominationStatus,
+            reason: record.reason,
+            updated_by_role: actorRole,
+            updated_at: record.updatedAt,
+          },
+        });
 
-      if (data) {
-        const persisted = mapRowToLearningHonor(data as LearningHonorRow);
-        const synced = optimistic.map((r) =>
-          r.weekNumber === persisted.weekNumber &&
-          r.memberId === persisted.memberId
-            ? persisted
-            : r
-        );
-        writeStorageValue(STORAGE_KEYS.LEARNING_HONORS, synced);
-        return synced;
+        if (error) {
+          console.warn('[Supabase] Lỗi lưu vinh danh học tập:', error.message);
+          throw new Error(error.message);
+        }
+
+        const curInFlight = this.inFlightHonorSaves.get(key);
+        if (curInFlight && curInFlight.seq === seq) {
+          this.inFlightHonorSaves.delete(key);
+        }
+
+        if (data) {
+          const newerInFlight = this.inFlightHonorSaves.get(key);
+          const persisted =
+            newerInFlight && newerInFlight.seq > seq
+              ? newerInFlight.honor
+              : mapRowToLearningHonor(data as LearningHonorRow);
+          // Luôn đọc lại mảng MỚI NHẤT sau await để không đè vinh danh của người khác
+          const latest = this.getLearningHonors();
+          const latestIdx = latest.findIndex(
+            (r) =>
+              r.weekNumber === persisted.weekNumber &&
+              r.memberId === persisted.memberId
+          );
+          const synced =
+            latestIdx >= 0
+              ? latest.map((r, i) => (i === latestIdx ? persisted : r))
+              : [...latest, persisted];
+          writeStorageValue(STORAGE_KEYS.LEARNING_HONORS, synced);
+          return synced;
+        }
+        return this.getLearningHonors();
+      } catch (err) {
+        const curInFlight = this.inFlightHonorSaves.get(key);
+        if (curInFlight && curInFlight.seq === seq) {
+          this.inFlightHonorSaves.delete(key);
+        }
+        throw err;
       }
     }
 
@@ -3197,18 +3823,21 @@ export class HybridLearningDataService implements ILearningDataService {
 
   async buildFullBackupSnapshot(): Promise<ClassBackupSnapshot> {
     // Đẩy nốt mọi log đang chờ lưu trước khi đóng gói bản sao lưu
-    if (supabase && this.pendingLogUpserts.size > 0) {
+    if (supabase && this.pendingLogPatches.size > 0) {
       const token = this.requireSessionToken();
       if (token) {
         if (this.logNetworkFlushTimer !== null) {
           window.clearTimeout(this.logNetworkFlushTimer);
           this.logNetworkFlushTimer = null;
         }
-        const batch = Array.from(this.pendingLogUpserts.values());
-        this.pendingLogUpserts.clear();
+        const batch = Array.from(this.pendingLogPatches.values());
+        this.pendingLogPatches.clear();
         await supabase.rpc('sec_upsert_daily_logs', {
           p_token: token,
-          p_logs: batch.map(mapLogToRow),
+          p_logs: batch.map((entry) => ({
+            ...mapLogToRow(entry.log),
+            scope: entry.scope,
+          })),
         });
       }
     }
@@ -3312,7 +3941,11 @@ export class HybridLearningDataService implements ILearningDataService {
         throw new Error(error.message);
       }
 
-      this.pendingLogUpserts.clear();
+      this.pendingLogPatches.clear();
+      this.inFlightLogPatches.clear();
+      this.inFlightPtPatches.clear();
+      this.inFlightHonorSaves.clear();
+      this.inFlightGroupNoteSaves.clear();
       const synced = await this.syncFromRemote();
       if (synced) return synced;
       return this.loadAll();

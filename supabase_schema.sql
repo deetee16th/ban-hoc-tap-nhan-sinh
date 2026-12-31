@@ -227,8 +227,8 @@ CREATE TABLE IF NOT EXISTS public.pt_weekly_records (
     "d7":{"km":0,"sport":"run"}
   }'::JSONB,
   total_km NUMERIC(6,2) NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'Chưa đạt' CHECK (
-    status IN ('Đạt', 'Chưa đạt', 'Xin phép', 'Bệnh', 'Chấn thương')
+  status TEXT NOT NULL DEFAULT 'Chưa chấm' CHECK (
+    status IN ('Chưa chấm', 'Đạt', 'Chưa đạt', 'Xin phép', 'Bệnh', 'Chấn thương')
   ),
   note TEXT NOT NULL DEFAULT '',
   is_nominated BOOLEAN NOT NULL DEFAULT false,

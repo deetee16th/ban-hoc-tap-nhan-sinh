@@ -377,6 +377,22 @@ const HonorReviewRow: React.FC<HonorRowItemProps> = React.memo(
                       <span>Duyệt vinh danh</span>
                     </button>
                   )}
+                  {(status === 'approved' || status === 'rejected') && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCommitAction(
+                          member,
+                          'pending',
+                          resolveEffectiveReason('pending')
+                        )
+                      }
+                      title="Hoàn tác về Chờ duyệt (giữ nguyên đề xuất của nhóm)"
+                      className="tap-compact h-8 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-bold text-xs"
+                    >
+                      Chờ duyệt
+                    </button>
+                  )}
                   {(status === 'pending' || status === 'approved') && (
                     <button
                       type="button"
@@ -626,7 +642,7 @@ export const LearningHonorManagerSection: React.FC<
       if (nominationStatus === 'approved') {
         onNotify(`Đã duyệt vinh danh học tập: ${member.fullName}`);
       } else if (nominationStatus === 'pending') {
-        onNotify(`Đã đề xuất vinh danh: ${member.fullName}`);
+        onNotify(`Đã chuyển ${member.fullName} về chờ duyệt`, 'info');
       } else if (nominationStatus === 'rejected') {
         onNotify(`Đã chuyển ${member.fullName} sang chưa duyệt`, 'info');
       } else {

@@ -26,6 +26,7 @@ import {
   GroupId,
   Member,
   MemberRole,
+  PtRecordPatch,
   PtWeek,
   PtWeeklyRecord,
   ROLE_OPTIONS,
@@ -62,6 +63,7 @@ interface PtMembersViewProps {
   onSaveMember: (member: Member) => void;
   onDeleteMember: (memberId: string) => void;
   onSavePtRecord: (record: PtWeeklyRecord) => Promise<void>;
+  onPatchPtRecord?: (patch: PtRecordPatch) => Promise<void>;
   onDeleteRecordFromWeek: (weekId: string, memberId: string) => Promise<void>;
   onOpenCreateWeek: () => void;
   onOpenEditWeek: (week: PtWeek) => void;
@@ -92,6 +94,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
   onSaveMember,
   onDeleteMember,
   onSavePtRecord,
+  onPatchPtRecord,
   onDeleteRecordFromWeek,
   onOpenCreateWeek,
   onOpenEditWeek,
@@ -513,6 +516,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
         authLevel={authLevel}
         lockedGroup={lockedGroup}
         onSaveRecord={onSavePtRecord}
+        onPatchRecord={onPatchPtRecord}
         onSelectMember={onSelectMember}
         onNotify={onNotify}
       />
@@ -1408,7 +1412,7 @@ export const PtMembersView: React.FC<PtMembersViewProps> = ({
                 (r) =>
                   r.totalKm > 0 ||
                   r.nominationStatus !== 'none' ||
-                  r.status !== 'Chưa đạt' ||
+                  (r.status !== 'Chưa đạt' && r.status !== 'Chưa chấm') ||
                   r.note.trim().length > 0
               ).length;
 

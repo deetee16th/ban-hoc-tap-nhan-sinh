@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Video, VideoOff } from 'lucide-react';
+import { RotateCcw, Video, VideoOff } from 'lucide-react';
 import {
   ATTENDANCE_OPTIONS,
   AttendanceButtonOption,
   CAMERA_OPTIONS,
   CameraButtonOption,
   DailyLog,
+  DailyLogWriteScope,
   Member,
 } from '../../types';
 import { isLogMorningPerfect } from '../../utils/analytics';
@@ -16,7 +17,7 @@ interface MorningCheckInRowProps {
   log: DailyLog | undefined;
   date: string;
   weekNumber: number;
-  onChangeLog: (nextLog: DailyLog) => void;
+  onChangeLog: (nextLog: DailyLog, scope?: DailyLogWriteScope) => void;
 }
 
 const ATTENDANCE_ACTIVE_STYLE: Record<AttendanceButtonOption, string> = {
@@ -84,10 +85,13 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
       noteTimerRef.current = null;
     }
     if (val !== currentRef.current.morningNote) {
-      onChangeLogRef.current({
-        ...currentRef.current,
-        morningNote: val,
-      });
+      onChangeLogRef.current(
+        {
+          ...currentRef.current,
+          morningNote: val,
+        },
+        'morning'
+      );
     }
   };
 
@@ -108,6 +112,26 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
       window.clearTimeout(noteTimerRef.current);
       noteTimerRef.current = null;
     }
+
+    // Bấm lại vào nút đang chọn -> gỡ về 'Chưa chấm'
+    if (current.attendance === status) {
+      const nextCamera =
+        (status === 'Vắng' || status === 'Vắng CP') &&
+        current.camera === 'Không'
+          ? 'Chưa chấm'
+          : current.camera;
+      onChangeLog(
+        {
+          ...current,
+          morningNote: noteDraft,
+          attendance: 'Chưa chấm',
+          camera: nextCamera,
+        },
+        'morning'
+      );
+      return;
+    }
+
     let nextCamera = current.camera;
     if (status === 'Vắng' || status === 'Vắng CP') {
       nextCamera = 'Không';
@@ -118,12 +142,15 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
       nextCamera = 'Có';
     }
 
-    onChangeLog({
-      ...current,
-      morningNote: noteDraft,
-      attendance: status,
-      camera: nextCamera,
-    });
+    onChangeLog(
+      {
+        ...current,
+        morningNote: noteDraft,
+        attendance: status,
+        camera: nextCamera,
+      },
+      'morning'
+    );
   };
 
   const handleCameraSelect = (camera: CameraButtonOption) => {
@@ -131,11 +158,33 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
       window.clearTimeout(noteTimerRef.current);
       noteTimerRef.current = null;
     }
-    onChangeLog({
-      ...current,
-      morningNote: noteDraft,
-      camera,
-    });
+    // Bấm lại vào nút đang chọn -> gỡ về 'Chưa chấm'
+    const nextCamera = current.camera === camera ? 'Chưa chấm' : camera;
+    onChangeLog(
+      {
+        ...current,
+        morningNote: noteDraft,
+        camera: nextCamera,
+      },
+      'morning'
+    );
+  };
+
+  const handleResetMorning = () => {
+    if (noteTimerRef.current) {
+      window.clearTimeout(noteTimerRef.current);
+      noteTimerRef.current = null;
+    }
+    setNoteDraft('');
+    onChangeLog(
+      {
+        ...current,
+        attendance: 'Chưa chấm',
+        camera: 'Chưa chấm',
+        morningNote: '',
+      },
+      'morning'
+    );
   };
 
   const handleMorningNoteChange = (morningNote: string) => {
@@ -148,18 +197,32 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
     }, 450);
   };
 
-  const statusPill = !hasMorningData ? (
+  const statusBadgeAndUndo = !hasMorningData ? (
     <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-xs font-semibold">
       Chưa chấm
     </span>
-  ) : morningPerfect ? (
-    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold">
-      Đạt sáng
-    </span>
   ) : (
-    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-xs font-bold">
-      Lưu ý
-    </span>
+    <div className="inline-flex items-center gap-1.5">
+      {morningPerfect ? (
+        <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold">
+          Đạt sáng
+        </span>
+      ) : (
+        <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-xs font-bold">
+          Lưu ý
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={handleResetMorning}
+        title="Bỏ chấm sáng (đưa về Chưa chấm)"
+        aria-label={`Bỏ chấm sáng ${member.fullName}`}
+        className="tap-compact h-7 px-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-200 text-slate-500 hover:text-rose-700 text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
+      >
+        <RotateCcw className="w-3 h-3" strokeWidth={2} />
+        <span>Bỏ chấm</span>
+      </button>
+    </div>
   );
 
   return (
@@ -200,7 +263,7 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
             </div>
           </div>
 
-          <div className="shrink-0 xl:hidden">{statusPill}</div>
+          <div className="shrink-0 xl:hidden">{statusBadgeAndUndo}</div>
         </div>
 
         {/* Compact Controls: Attendance + Camera */}
@@ -218,6 +281,12 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
                     key={option}
                     type="button"
                     onClick={() => handleAttendanceSelect(option)}
+                    aria-pressed={active}
+                    title={
+                      active
+                        ? `Bấm lại để gỡ "${option}" về Chưa chấm`
+                        : `Chọn "${option}"`
+                    }
                     className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold border transition-colors ${
                       active
                         ? ATTENDANCE_ACTIVE_STYLE[option]
@@ -247,6 +316,12 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
                     key={camOption}
                     type="button"
                     onClick={() => handleCameraSelect(camOption)}
+                    aria-pressed={active}
+                    title={
+                      active
+                        ? 'Bấm lại để gỡ trạng thái Camera về Chưa chấm'
+                        : `Chọn Camera: ${isOn ? 'Có mở' : 'Không'}`
+                    }
                     className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold border inline-flex items-center justify-center gap-1.5 transition-colors ${
                       active
                         ? isOn
@@ -267,9 +342,9 @@ export const MorningCheckInRow: React.FC<MorningCheckInRowProps> = React.memo(({
             </div>
           </div>
 
-          {/* Desktop status pill */}
-          <div className="hidden xl:flex shrink-0 w-24 justify-end">
-            {statusPill}
+          {/* Desktop status pill + undo */}
+          <div className="hidden xl:flex shrink-0 min-w-[144px] justify-end">
+            {statusBadgeAndUndo}
           </div>
         </div>
       </div>

@@ -20,6 +20,7 @@ import {
   GroupId,
   Member,
   PtNominationStatus,
+  PtRecordPatch,
   PtWeek,
   PtWeeklyRecord,
 } from '../../types';
@@ -45,6 +46,7 @@ interface PtHonorManagerSectionProps {
   authLevel: AuthLevel;
   lockedGroup: GroupId | null;
   onSaveRecord: (record: PtWeeklyRecord) => Promise<void>;
+  onPatchRecord?: (patch: PtRecordPatch) => Promise<void>;
   onSelectMember: (member: Member) => void;
   onNotify: (text: string, tone?: 'success' | 'info') => void;
 }
@@ -305,6 +307,23 @@ const PtHonorReviewRow: React.FC<PtHonorRowProps> = React.memo(
                       <span>Duyệt vinh danh</span>
                     </button>
                   )}
+                  {(status === 'approved' || status === 'rejected') && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCommitAction(
+                          member,
+                          record,
+                          'pending',
+                          noteDraft.trim()
+                        )
+                      }
+                      title="Hoàn tác về Chờ duyệt (giữ nguyên đề xuất của nhóm)"
+                      className="tap-compact h-8 px-2.5 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 font-bold text-xs"
+                    >
+                      Chờ duyệt
+                    </button>
+                  )}
                   {(status === 'pending' || status === 'approved') && (
                     <button
                       type="button"
@@ -380,6 +399,7 @@ export const PtHonorManagerSection: React.FC<PtHonorManagerSectionProps> = ({
   authLevel,
   lockedGroup,
   onSaveRecord,
+  onPatchRecord,
   onSelectMember,
   onNotify,
 }) => {
@@ -534,16 +554,31 @@ export const PtHonorManagerSection: React.FC<PtHonorManagerSectionProps> = ({
     note: string
   ) => {
     try {
-      await onSaveRecord({
-        ...record,
-        note,
-        nominationStatus,
-        isNominated: nominationStatus !== 'none',
-      });
+      if (onPatchRecord) {
+        const patch: PtRecordPatch = {
+          weekId: record.weekId,
+          memberId: record.memberId,
+          recordId: record.id,
+        };
+        if (note !== record.note.trim()) {
+          patch.note = note;
+        }
+        if (nominationStatus !== record.nominationStatus) {
+          patch.nominationStatus = nominationStatus;
+        }
+        await onPatchRecord(patch);
+      } else {
+        await onSaveRecord({
+          ...record,
+          note,
+          nominationStatus,
+          isNominated: nominationStatus !== 'none',
+        });
+      }
       if (nominationStatus === 'approved') {
         onNotify(`Đã duyệt vinh danh Thể Chất: ${member.fullName}`);
       } else if (nominationStatus === 'pending') {
-        onNotify(`Đã đề xuất vinh danh Thể Chất: ${member.fullName}`);
+        onNotify(`Đã chuyển ${member.fullName} về chờ duyệt`, 'info');
       } else if (nominationStatus === 'rejected') {
         onNotify(`Đã chuyển ${member.fullName} sang chưa duyệt`, 'info');
       } else {
